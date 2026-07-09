@@ -1,52 +1,32 @@
+from sqlalchemy import Column, String, Integer, Boolean, DateTime, Text, ForeignKey, Enum
+from sqlalchemy.sql import func
 import uuid
-from datetime import datetime
-from sqlalchemy import Column, String, Boolean, DateTime, Text, Integer, Float, JSON
-from sqlalchemy.sql.schema import ForeignKey
-from app.database.base import Base
 import enum
+from app.database.database import Base
 
 class CampaignStatus(str, enum.Enum):
     DRAFT = "draft"
     SCHEDULED = "scheduled"
-    ACTIVE = "active"
+    IN_PROGRESS = "in_progress"
     COMPLETED = "completed"
     PAUSED = "paused"
-    CANCELLED = "cancelled"
+    FAILED = "failed"
 
 class Campaign(Base):
     __tablename__ = "campaigns"
-    
-    id = Column(String, primary_key=True, default=lambda: str(uuid.uuid4()))
-    name = Column(String, nullable=False)
+
+    id = Column(String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
+    name = Column(String(255), nullable=False)
     description = Column(Text, nullable=True)
-    
-    # Template
-    template_id = Column(String, ForeignKey("email_templates.id"), nullable=True)
-    
-    # Status
-    status = Column(String, default=CampaignStatus.DRAFT)
-    
-    # Schedule
-    scheduled_at = Column(DateTime, nullable=True)
-    started_at = Column(DateTime, nullable=True)
-    completed_at = Column(DateTime, nullable=True)
-    
-    # Stats
-    total_targets = Column(Integer, default=0)
+    status = Column(Enum(CampaignStatus), default=CampaignStatus.DRAFT)
+    template_id = Column(String(36), ForeignKey("email_templates.id"), nullable=True)
+    created_by = Column(String(36), ForeignKey("users.id"))
+    created_at = Column(DateTime(timezone=True), server_default=func.now())
+    updated_at = Column(DateTime(timezone=True), onupdate=func.now())
+    scheduled_at = Column(DateTime(timezone=True), nullable=True)
+    completed_at = Column(DateTime(timezone=True), nullable=True)
+    total_recipients = Column(Integer, default=0)
     sent_count = Column(Integer, default=0)
     opened_count = Column(Integer, default=0)
     clicked_count = Column(Integer, default=0)
-    submitted_count = Column(Integer, default=0)
-    reported_count = Column(Integer, default=0)
-    
-    # Targeting
-    target_organizations = Column(JSON, default=[])  # List of organization IDs
-    target_departments = Column(JSON, default=[])   # List of department IDs
-    target_designations = Column(JSON, default=[])  # List of designations
-    
-    # Created by
-    created_by = Column(String, ForeignKey("users.id"), nullable=True)
-    organization_id = Column(String, ForeignKey("organizations.id"), nullable=True)
-    
-    created_at = Column(DateTime, default=datetime.utcnow)
-    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+    is_active = Column(Boolean, default=True)

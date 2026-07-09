@@ -1,126 +1,187 @@
 from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.orm import Session
-from sqlalchemy import or_
-from typing import Optional, List
+from typing import List, Optional
 from app.database.database import get_db
 from app.models.department import Department
 from app.models.organization import Organization
 from app.models.user import User
-from app.schemas.department import DepartmentCreate, DepartmentResponse, DepartmentUpdate
+from app.utils.security import get_current_active_user
+from app.core.roles import SUPER_ADMIN, ORG_ADMIN
+from app.utils.feature_access import require_feature_access
 import uuid
-from datetime import datetime
 
 router = APIRouter(prefix="/api/v1/departments", tags=["Departments"])
 
-@router.get("/", response_model=List[DepartmentResponse])
+@router.get("/")
 def get_departments(
-    skip: int = Query(0, ge=0),
-    limit: int = Query(100, ge=1, le=500),
-    search: Optional[str] = None,
-    organization_id: Optional[str] = None,
-    db: Session = Depends(get_db)
+    organization_id: Optional[str] = Query(None),
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_active_user)
 ):
+    """Get all departments with enriched data. Optionally filter by organization_id."""
+    if current_user.role == SUPER_ADMIN:
+        raise HTTPException(status_code=403, detail="Super admin cannot access department data. Use the org_admin account for this organization.")
     query = db.query(Department)
-    
-    if search:
-        query = query.filter(
-            or_(
-                Department.name.ilike(f"%{search}%"),
-                Department.code.ilike(f"%{search}%"),
-                Department.manager_name.ilike(f"%{search}%")
-            )
-        )
-    
-    if organization_id:
-        query = query.filter(Department.organization_id == organization_id)
-    
-    departments = query.offset(skip).limit(limit).all()
-    
-    # Update employee counts
-    for dept in departments:
-        dept.total_employees = db.query(User).filter(User.department_id == dept.id, User.is_active == True).count()
-    
-    # Enrich with organization names
+    if current_user.role == ORG_ADMIN and current_user.organization_id:
+        query = query.filter(Department.organization_id == current_user.organization_id)
+    else:
+        return []
+    departments = query.all()
+
     result = []
     for dept in departments:
-        dept_dict = dept.__dict__.copy()
-        org = db.query(Organization).filter(Organization.id == dept.organization_id).first()
-        dept_dict['organization_name'] = org.name if org else None
-        result.append(dept_dict)
+        org_name = None
+        if dept.organization_id:
+            org = db.query(Organization).filter(Organization.id == dept.organization_id).first()
+            org_name = org.name if org else None
+        
+        emp_count = db.query(User).filter(User.department_id == dept.id, User.is_active == True).count()
+        
+        result.append({
+            "id": dept.id,
+            "name": dept.name,
+            "code": dept.code,
+            "description": dept.description,
+            "organization_id": dept.organization_id,
+            "organization_name": org_name,
+            "manager_user_id": dept.manager_user_id,
+            "manager_name": dept.manager_name,
+            "manager_email": dept.manager_email,
+            "contact_phone": dept.contact_phone,
+            "email": dept.email,
+            "is_active": dept.is_active,
+            "total_employees": emp_count,
+            "created_at": dept.created_at
+        })
     
     return result
 
-@router.get("/{dept_id}", response_model=DepartmentResponse)
-def get_department(dept_id: str, db: Session = Depends(get_db)):
-    dept = db.query(Department).filter(Department.id == dept_id).first()
-    if not dept:
-        raise HTTPException(status_code=404, detail="Department not found")
-    
-    dept.total_employees = db.query(User).filter(User.department_id == dept.id, User.is_active == True).count()
-    
-    result = dept.__dict__.copy()
-    org = db.query(Organization).filter(Organization.id == dept.organization_id).first()
-    result['organization_name'] = org.name if org else None
-    return result
+@router.get("/stats")
+def get_department_stats(
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_active_user)
+):
+    """Get department statistics for the current org_admin's organization"""
+    if current_user.role != ORG_ADMIN or not current_user.organization_id:
+        raise HTTPException(status_code=403, detail="Only org_admin can view department stats")
+    total_depts = db.query(Department).filter(Department.organization_id == current_user.organization_id).count()
+    active_depts = db.query(Department).filter(Department.organization_id == current_user.organization_id, Department.is_active == True).count()
+    return {
+        "total_departments": total_depts,
+        "active_departments": active_depts
+    }
 
-@router.post("/", response_model=DepartmentResponse)
-def create_department(dept_data: DepartmentCreate, db: Session = Depends(get_db)):
-    existing = db.query(Department).filter(
-        Department.organization_id == dept_data.organization_id,
-        Department.name == dept_data.name
-    ).first()
-    
-    if existing:
-        raise HTTPException(status_code=400, detail="Department already exists")
-    
+@router.post("/")
+def create_department(
+    dept_data: dict,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_active_user),
+    _feature_check: User = Depends(require_feature_access("departments", "edit"))
+):
+    """Create a new department"""
+    if current_user.role != ORG_ADMIN or not current_user.organization_id:
+        raise HTTPException(status_code=403, detail="Only org_admin can create departments")
     new_dept = Department(
         id=str(uuid.uuid4()),
-        organization_id=dept_data.organization_id,
-        name=dept_data.name,
-        code=dept_data.code,
-        description=dept_data.description,
-        manager_user_id=dept_data.manager_user_id,
-        manager_name=dept_data.manager_name,
-        manager_email=dept_data.manager_email,
-        contact_phone=dept_data.contact_phone,
-        email=dept_data.email,
-        is_active=True,
-        created_at=datetime.utcnow(),
-        updated_at=datetime.utcnow()
+        organization_id=current_user.organization_id,
+        name=dept_data.get("name"),
+        code=dept_data.get("code", ""),
+        description=dept_data.get("description", ""),
+        manager_user_id=dept_data.get("manager_user_id"),
+        manager_name=dept_data.get("manager_name", ""),
+        manager_email=dept_data.get("manager_email", ""),
+        contact_phone=dept_data.get("contact_phone", ""),
+        email=dept_data.get("email", ""),
+        is_active=True
     )
-    
     db.add(new_dept)
     db.commit()
     db.refresh(new_dept)
-    
-    # Update organization department count
-    org = db.query(Organization).filter(Organization.id == dept_data.organization_id).first()
-    if org:
-        org.total_departments = db.query(Department).filter(Department.organization_id == org.id, Department.is_active == True).count()
-        db.commit()
-    
     return new_dept
 
-@router.put("/{dept_id}", response_model=DepartmentResponse)
-def update_department(dept_id: str, dept_data: DepartmentUpdate, db: Session = Depends(get_db)):
+@router.put("/{dept_id}")
+def update_department(
+    dept_id: str,
+    dept_data: dict,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_active_user),
+    _feature_check: User = Depends(require_feature_access("departments", "edit"))
+):
+    """Update a department"""
     dept = db.query(Department).filter(Department.id == dept_id).first()
     if not dept:
         raise HTTPException(status_code=404, detail="Department not found")
-    
-    for key, value in dept_data.dict(exclude_unset=True).items():
-        setattr(dept, key, value)
-    
-    dept.updated_at = datetime.utcnow()
+
+    if current_user.role == SUPER_ADMIN:
+        raise HTTPException(status_code=403, detail="Super admin cannot access department data")
+    if current_user.role == ORG_ADMIN and dept.organization_id != current_user.organization_id:
+        raise HTTPException(status_code=403, detail="Access denied")
+
+    for key, value in dept_data.items():
+        if hasattr(dept, key) and key not in ['id', 'created_at', 'updated_at']:
+            setattr(dept, key, value)
+
     db.commit()
     db.refresh(dept)
     return dept
 
 @router.delete("/{dept_id}")
-def delete_department(dept_id: str, db: Session = Depends(get_db)):
+def delete_department(
+    dept_id: str,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_active_user),
+    _feature_check: User = Depends(require_feature_access("departments", "edit"))
+):
+    """Delete a department"""
     dept = db.query(Department).filter(Department.id == dept_id).first()
     if not dept:
         raise HTTPException(status_code=404, detail="Department not found")
-    
-    dept.is_active = False
+
+    if current_user.role == SUPER_ADMIN:
+        raise HTTPException(status_code=403, detail="Super admin cannot access department data")
+    if current_user.role == ORG_ADMIN and dept.organization_id != current_user.organization_id:
+        raise HTTPException(status_code=403, detail="Access denied")
+
+    db.delete(dept)
     db.commit()
-    return {"message": "Department deleted successfully"}
+    return {"message": "Department deleted"}
+
+@router.get("/{dept_id}")
+def get_department(
+    dept_id: str,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_active_user)
+):
+    """Get a single department with enriched data"""
+    dept = db.query(Department).filter(Department.id == dept_id).first()
+    if not dept:
+        raise HTTPException(status_code=404, detail="Department not found")
+
+    if current_user.role == SUPER_ADMIN:
+        raise HTTPException(status_code=403, detail="Super admin cannot access department data")
+    if current_user.role == ORG_ADMIN and dept.organization_id != current_user.organization_id:
+        raise HTTPException(status_code=403, detail="Access denied")
+
+    org_name = None
+    if dept.organization_id:
+        org = db.query(Organization).filter(Organization.id == dept.organization_id).first()
+        org_name = org.name if org else None
+    
+    emp_count = db.query(User).filter(User.department_id == dept.id, User.is_active == True).count()
+
+    return {
+        "id": dept.id,
+        "name": dept.name,
+        "code": dept.code,
+        "description": dept.description,
+        "organization_id": dept.organization_id,
+        "organization_name": org_name,
+        "manager_user_id": dept.manager_user_id,
+        "manager_name": dept.manager_name,
+        "manager_email": dept.manager_email,
+        "contact_phone": dept.contact_phone,
+        "email": dept.email,
+        "is_active": dept.is_active,
+        "total_employees": emp_count,
+        "created_at": dept.created_at
+    }

@@ -8,7 +8,7 @@ import {
   User, Mail, Phone, Briefcase, Calendar, MapPin,
   Shield, Edit, ArrowLeft, Building2, Users,
   Tag, FileText, CheckCircle, AlertCircle,
-  Download, Upload, MoreVertical
+  Download, Upload, MoreVertical, X, Loader2
 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import Link from 'next/link';
@@ -20,10 +20,24 @@ export default function UserProfilePage() {
   const [loading, setLoading] = useState(true);
   const [showEditModal, setShowEditModal] = useState(false);
   const [formData, setFormData] = useState({});
+  const [departments, setDepartments] = useState<any[]>([]);
+  const [saving, setSaving] = useState(false);
 
   useEffect(() => {
-    fetchUser();
+    if (id) {
+      fetchUser();
+      fetchDepartments();
+    }
   }, [id]);
+
+  const fetchDepartments = async () => {
+    try {
+      const res = await api.get('/api/v1/departments/');
+      setDepartments(res.data || []);
+    } catch (error) {
+      console.error('Failed to fetch departments:', error);
+    }
+  };
 
   const fetchUser = async () => {
     try {
@@ -40,13 +54,16 @@ export default function UserProfilePage() {
 
   const handleUpdate = async (e: React.FormEvent) => {
     e.preventDefault();
+    setSaving(true);
     try {
       await api.put(`/api/v1/users/${id}`, formData);
       toast.success('User updated successfully');
       setShowEditModal(false);
       fetchUser();
-    } catch (error) {
-      toast.error('Update failed');
+    } catch (error: any) {
+      toast.error(error.response?.data?.detail || 'Update failed');
+    } finally {
+      setSaving(false);
     }
   };
 
@@ -58,7 +75,13 @@ export default function UserProfilePage() {
     );
   }
 
-  if (!user) return null;
+  if (!user) {
+    return (
+      <Layout>
+        <div className="flex items-center justify-center h-64 text-[#94A3B8]">User not found</div>
+      </Layout>
+    );
+  }
 
   return (
     <Layout>
@@ -166,16 +189,73 @@ export default function UserProfilePage() {
             <div className="bg-[#111827] rounded-xl w-full max-w-2xl max-h-[90vh] overflow-y-auto">
               <div className="sticky top-0 bg-[#111827] border-b border-[#334155] p-4 flex justify-between">
                 <h3 className="text-lg font-semibold text-white">Edit Employee</h3>
-                <button onClick={() => setShowEditModal(false)}><X className="w-5 h-5 text-[#94A3B8]" /></button>
+                <button onClick={() => setShowEditModal(false)} className="text-[#64748b] hover:text-white">
+                  <X className="w-5 h-5" />
+                </button>
               </div>
-              <form onSubmit={handleUpdate} className="p-4 space-y-4">
-                <div className="grid grid-cols-2 gap-4">
-                  <div><label className="block text-xs text-[#94A3B8] mb-1">Full Name</label><input type="text" value={formData.full_name || ''} onChange={(e) => setFormData({ ...formData, full_name: e.target.value })} className="w-full px-3 py-2 bg-[#1F2937] border border-[#334155] rounded-lg text-white" /></div>
-                  <div><label className="block text-xs text-[#94A3B8] mb-1">Email</label><input type="email" value={formData.email || ''} onChange={(e) => setFormData({ ...formData, email: e.target.value })} className="w-full px-3 py-2 bg-[#1F2937] border border-[#334155] rounded-lg text-white" /></div>
-                  <div><label className="block text-xs text-[#94A3B8] mb-1">Mobile Number</label><input type="text" value={formData.mobile_number || ''} onChange={(e) => setFormData({ ...formData, mobile_number: e.target.value })} className="w-full px-3 py-2 bg-[#1F2937] border border-[#334155] rounded-lg text-white" /></div>
-                  <div><label className="block text-xs text-[#94A3B8] mb-1">Designation</label><input type="text" value={formData.designation || ''} onChange={(e) => setFormData({ ...formData, designation: e.target.value })} className="w-full px-3 py-2 bg-[#1F2937] border border-[#334155] rounded-lg text-white" /></div>
+              <form onSubmit={handleUpdate} className="p-4 space-y-5">
+                <div>
+                  <h4 className="text-white text-sm font-medium mb-3 flex items-center gap-2"><User className="w-4 h-4 text-[#3b82f6]" /> Personal Information</h4>
+                  <div className="grid grid-cols-2 gap-4">
+                    <div><label className="block text-xs text-[#94A3B8] mb-1">Full Name</label><input type="text" value={formData.full_name || ''} onChange={(e) => setFormData({ ...formData, full_name: e.target.value })} className="w-full px-3 py-2 bg-[#1F2937] border border-[#334155] rounded-lg text-white" /></div>
+                    <div><label className="block text-xs text-[#94A3B8] mb-1">Employee ID</label><input type="text" value={formData.employee_id || ''} onChange={(e) => setFormData({ ...formData, employee_id: e.target.value })} className="w-full px-3 py-2 bg-[#1F2937] border border-[#334155] rounded-lg text-white" /></div>
+                    <div>
+                      <label className="block text-xs text-[#94A3B8] mb-1">Status</label>
+                      <select value={formData.status || 'active'} onChange={(e) => setFormData({ ...formData, status: e.target.value })} className="w-full px-3 py-2 bg-[#1F2937] border border-[#334155] rounded-lg text-white">
+                        <option value="active">Active</option>
+                        <option value="inactive">Inactive</option>
+                        <option value="on_leave">On Leave</option>
+                        <option value="terminated">Terminated</option>
+                      </select>
+                    </div>
+                    <div>
+                      <label className="block text-xs text-[#94A3B8] mb-1">Role</label>
+                      <select value={formData.role || 'user'} onChange={(e) => setFormData({ ...formData, role: e.target.value })} className="w-full px-3 py-2 bg-[#1F2937] border border-[#334155] rounded-lg text-white">
+                        <option value="user">Employee</option>
+                        <option value="org_admin">Org Admin</option>
+                      </select>
+                    </div>
+                  </div>
                 </div>
-                <div className="flex justify-end gap-3 pt-4"><button type="button" onClick={() => setShowEditModal(false)} className="px-4 py-2 bg-[#1F2937] rounded-lg text-[#94A3B8]">Cancel</button><button type="submit" className="px-4 py-2 bg-[#3B82F6] rounded-lg text-white">Update</button></div>
+                <div className="border-t border-[#334155] pt-4">
+                  <h4 className="text-white text-sm font-medium mb-3 flex items-center gap-2"><Mail className="w-4 h-4 text-[#3b82f6]" /> Contact Information</h4>
+                  <div className="grid grid-cols-2 gap-4">
+                    <div><label className="block text-xs text-[#94A3B8] mb-1">Email</label><input type="email" value={formData.email || ''} onChange={(e) => setFormData({ ...formData, email: e.target.value })} className="w-full px-3 py-2 bg-[#1F2937] border border-[#334155] rounded-lg text-white" /></div>
+                    <div><label className="block text-xs text-[#94A3B8] mb-1">Secondary Email</label><input type="email" value={formData.secondary_email || ''} onChange={(e) => setFormData({ ...formData, secondary_email: e.target.value })} className="w-full px-3 py-2 bg-[#1F2937] border border-[#334155] rounded-lg text-white" /></div>
+                    <div><label className="block text-xs text-[#94A3B8] mb-1">Mobile Number</label><input type="text" value={formData.mobile_number || ''} onChange={(e) => setFormData({ ...formData, mobile_number: e.target.value })} className="w-full px-3 py-2 bg-[#1F2937] border border-[#334155] rounded-lg text-white" /></div>
+                    <div><label className="block text-xs text-[#94A3B8] mb-1">Office Phone</label><input type="text" value={formData.office_phone || ''} onChange={(e) => setFormData({ ...formData, office_phone: e.target.value })} className="w-full px-3 py-2 bg-[#1F2937] border border-[#334155] rounded-lg text-white" /></div>
+                    <div><label className="block text-xs text-[#94A3B8] mb-1">Phone Extension</label><input type="text" value={formData.phone_extension || ''} onChange={(e) => setFormData({ ...formData, phone_extension: e.target.value })} className="w-full px-3 py-2 bg-[#1F2937] border border-[#334155] rounded-lg text-white" /></div>
+                    <div><label className="block text-xs text-[#94A3B8] mb-1">Location</label><input type="text" value={formData.location || ''} onChange={(e) => setFormData({ ...formData, location: e.target.value })} className="w-full px-3 py-2 bg-[#1F2937] border border-[#334155] rounded-lg text-white" /></div>
+                  </div>
+                </div>
+                <div className="border-t border-[#334155] pt-4">
+                  <h4 className="text-white text-sm font-medium mb-3 flex items-center gap-2"><Briefcase className="w-4 h-4 text-[#3b82f6]" /> Employment Details</h4>
+                  <div className="grid grid-cols-2 gap-4">
+                    <div>
+                      <label className="block text-xs text-[#94A3B8] mb-1">Department</label>
+                      <select value={formData.department_id || ''} onChange={(e) => setFormData({ ...formData, department_id: e.target.value })} className="w-full px-3 py-2 bg-[#1F2937] border border-[#334155] rounded-lg text-white">
+                        <option value="">— None —</option>
+                        {departments.map((d: any) => (<option key={d.id} value={d.id}>{d.name}</option>))}
+                      </select>
+                    </div>
+                    <div><label className="block text-xs text-[#94A3B8] mb-1">Designation</label><input type="text" value={formData.designation || ''} onChange={(e) => setFormData({ ...formData, designation: e.target.value })} className="w-full px-3 py-2 bg-[#1F2937] border border-[#334155] rounded-lg text-white" /></div>
+                    <div><label className="block text-xs text-[#94A3B8] mb-1">Joining Date</label><input type="date" value={formData.joining_date ? formData.joining_date.split('T')[0] : ''} onChange={(e) => setFormData({ ...formData, joining_date: e.target.value })} className="w-full px-3 py-2 bg-[#1F2937] border border-[#334155] rounded-lg text-white" /></div>
+                  </div>
+                </div>
+                <div className="border-t border-[#334155] pt-4">
+                  <h4 className="text-white text-sm font-medium mb-3 flex items-center gap-2"><Tag className="w-4 h-4 text-[#3b82f6]" /> Additional Information</h4>
+                  <div className="grid grid-cols-2 gap-4">
+                    <div><label className="block text-xs text-[#94A3B8] mb-1">Tags</label><input type="text" placeholder="comma, separated" value={formData.tags || ''} onChange={(e) => setFormData({ ...formData, tags: e.target.value })} className="w-full px-3 py-2 bg-[#1F2937] border border-[#334155] rounded-lg text-white" /></div>
+                    <div className="col-span-2"><label className="block text-xs text-[#94A3B8] mb-1">Notes</label><textarea rows={3} value={formData.notes || ''} onChange={(e) => setFormData({ ...formData, notes: e.target.value })} className="w-full px-3 py-2 bg-[#1F2937] border border-[#334155] rounded-lg text-white" /></div>
+                  </div>
+                </div>
+                <div className="flex justify-end gap-3 pt-4 border-t border-[#334155]">
+                  <button type="button" onClick={() => setShowEditModal(false)} className="px-4 py-2 bg-[#1F2937] rounded-lg text-[#94A3B8]">Cancel</button>
+                  <button type="submit" disabled={saving} className="px-4 py-2 bg-[#3B82F6] rounded-lg text-white flex items-center gap-2 disabled:opacity-60">
+                    {saving && <Loader2 className="w-4 h-4 animate-spin" />}
+                    Update
+                  </button>
+                </div>
               </form>
             </div>
           </div>

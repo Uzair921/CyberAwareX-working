@@ -4,10 +4,10 @@ import { useState, useEffect } from 'react';
 import { useParams, useRouter } from 'next/navigation';
 import Layout from '@/components/Layout';
 import { api } from '@/lib/api';
-import { 
-  Building2, Users, Mail, Phone, Edit, ArrowLeft, 
-  UserPlus, Search, Eye, Trash2, X, Calendar, 
-  MapPin, Briefcase, Shield, UserCheck
+import {
+  Building2, Users, Mail, Phone, Edit, ArrowLeft,
+  UserPlus, Search, Eye, Trash2, X, Calendar,
+  MapPin, Briefcase, Shield, UserCheck, Loader2
 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import Link from 'next/link';
@@ -22,20 +22,24 @@ export default function DepartmentDetailPage() {
   const [userSearch, setUserSearch] = useState('');
   const [showEditModal, setShowEditModal] = useState(false);
   const [formData, setFormData] = useState({});
+  const [showAddEmployeeModal, setShowAddEmployeeModal] = useState(false);
+  const [addingEmployee, setAddingEmployee] = useState(false);
+  const [employeeForm, setEmployeeForm] = useState({ full_name: '', email: '', password: '' });
 
   useEffect(() => {
-    fetchData();
+    if (id) {
+      fetchData();
+    }
   }, [id]);
 
   const fetchData = async () => {
     try {
       const deptRes = await api.get(`/api/v1/departments/${id}`);
       setDepartment(deptRes.data);
-      
-      const usersRes = await api.get('/api/v1/users/');
-      const orgUsers = usersRes.data?.filter((u: any) => u.department_id === id) || [];
-      setUsers(orgUsers);
-      
+
+      const usersRes = await api.get(`/api/v1/users/?department_id=${id}`);
+      setUsers(usersRes.data || []);
+
       if (deptRes.data.organization_id) {
         const orgRes = await api.get(`/api/v1/organizations/${deptRes.data.organization_id}`);
         setOrganization(orgRes.data);
@@ -57,6 +61,22 @@ export default function DepartmentDetailPage() {
       fetchData();
     } catch (error) {
       toast.error('Update failed');
+    }
+  };
+
+  const handleAddEmployee = async (e) => {
+    e.preventDefault();
+    setAddingEmployee(true);
+    try {
+      await api.post('/api/v1/users/', { ...employeeForm, department_id: id });
+      toast.success('Employee added successfully');
+      setShowAddEmployeeModal(false);
+      setEmployeeForm({ full_name: '', email: '', password: '' });
+      fetchData();
+    } catch (error) {
+      toast.error(error.response?.data?.detail || 'Failed to add employee');
+    } finally {
+      setAddingEmployee(false);
     }
   };
 
@@ -187,11 +207,9 @@ export default function DepartmentDetailPage() {
                   className="w-full pl-10 pr-4 py-2 bg-[#1F2937] border border-[#334155] rounded-lg text-white text-sm"
                 />
               </div>
-              <Link href={`/organizations/${department.organization_id}?tab=users`}>
-                <button className="flex items-center gap-2 px-3 py-2 bg-[#3B82F6] hover:bg-[#2563EB] rounded-lg text-white text-sm">
-                  <UserPlus className="w-4 h-4" /> Add Employee
-                </button>
-              </Link>
+              <button onClick={() => setShowAddEmployeeModal(true)} className="flex items-center gap-2 px-3 py-2 bg-[#3B82F6] hover:bg-[#2563EB] rounded-lg text-white text-sm">
+                <UserPlus className="w-4 h-4" /> Add Employee
+              </button>
             </div>
           </div>
 
@@ -202,27 +220,25 @@ export default function DepartmentDetailPage() {
           ) : (
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
               {filteredUsers.map((user: any) => (
-                <div 
-                  key={user.id} 
-                  className="flex items-center justify-between p-3 bg-[#1F2937] rounded-lg hover:bg-[#2D3748] transition-colors cursor-pointer"
-                  onClick={() => router.push(`/users/${user.id}`)}
-                >
-                  <div className="flex items-center gap-3">
-                    <div className="w-10 h-10 rounded-full bg-gradient-to-r from-[#3B82F6] to-[#06B6D4] flex items-center justify-center">
-                      <span className="text-sm font-bold text-white">{user.full_name?.charAt(0) || '?'}</span>
+                <Link href={`/users/${user.id}`} key={user.id}>
+                  <div className="flex items-center justify-between p-3 bg-[#1F2937] rounded-lg hover:bg-[#2D3748] transition-colors cursor-pointer">
+                    <div className="flex items-center gap-3">
+                      <div className="w-10 h-10 rounded-full bg-gradient-to-r from-[#3B82F6] to-[#06B6D4] flex items-center justify-center">
+                        <span className="text-sm font-bold text-white">{user.full_name?.charAt(0) || '?'}</span>
+                      </div>
+                      <div>
+                        <p className="font-medium text-white">{user.full_name}</p>
+                        <p className="text-xs text-[#94A3B8]">{user.designation || 'No designation'} • {user.email}</p>
+                      </div>
                     </div>
-                    <div>
-                      <p className="font-medium text-white">{user.full_name}</p>
-                      <p className="text-xs text-[#94A3B8]">{user.designation || 'No designation'} • {user.email}</p>
-                    </div>
+                    <button
+                      onClick={(e) => { e.preventDefault(); e.stopPropagation(); handleDeleteUser(user.id, user.full_name); }}
+                      className="p-1 hover:bg-red-500/20 rounded"
+                    >
+                      <Trash2 className="w-3 h-3 text-red-500" />
+                    </button>
                   </div>
-                  <button 
-                    onClick={(e) => { e.stopPropagation(); handleDeleteUser(user.id, user.full_name); }}
-                    className="p-1 hover:bg-red-500/20 rounded"
-                  >
-                    <Trash2 className="w-3 h-3 text-red-500" />
-                  </button>
-                </div>
+                </Link>
               ))}
             </div>
           )}
@@ -248,6 +264,40 @@ export default function DepartmentDetailPage() {
               <div className="flex justify-end gap-3 pt-3">
                 <button type="button" onClick={() => setShowEditModal(false)} className="px-4 py-2 bg-[#1F2937] rounded-lg text-[#94A3B8]">Cancel</button>
                 <button type="submit" className="px-4 py-2 bg-[#3B82F6] rounded-lg text-white">Update</button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {showAddEmployeeModal && (
+        <div className="fixed inset-0 bg-black/70 flex items-center justify-center z-50 p-4">
+          <div className="bg-[#111827] rounded-xl w-full max-w-md border border-[#334155]">
+            <div className="flex justify-between items-center p-4 border-b border-[#334155]">
+              <h3 className="text-lg font-semibold text-white">Add Employee to {department?.name}</h3>
+              <button onClick={() => setShowAddEmployeeModal(false)} className="text-[#64748b] hover:text-white">
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+            <form onSubmit={handleAddEmployee} className="p-4 space-y-3">
+              <div>
+                <label className="block text-xs text-[#94a3b8] mb-1">Full Name *</label>
+                <input type="text" value={employeeForm.full_name} onChange={(e) => setEmployeeForm({ ...employeeForm, full_name: e.target.value })} className="w-full px-3 py-2 bg-[#1f2937] border border-[#334155] rounded-lg text-white" required />
+              </div>
+              <div>
+                <label className="block text-xs text-[#94a3b8] mb-1">Email *</label>
+                <input type="email" value={employeeForm.email} onChange={(e) => setEmployeeForm({ ...employeeForm, email: e.target.value })} className="w-full px-3 py-2 bg-[#1f2937] border border-[#334155] rounded-lg text-white" required />
+              </div>
+              <div>
+                <label className="block text-xs text-[#94a3b8] mb-1">Password *</label>
+                <input type="password" value={employeeForm.password} onChange={(e) => setEmployeeForm({ ...employeeForm, password: e.target.value })} className="w-full px-3 py-2 bg-[#1f2937] border border-[#334155] rounded-lg text-white" required />
+              </div>
+              <div className="flex justify-end gap-3 pt-2">
+                <button type="button" onClick={() => setShowAddEmployeeModal(false)} className="px-4 py-2 bg-[#1f2937] rounded-lg text-[#94a3b8]">Cancel</button>
+                <button type="submit" disabled={addingEmployee} className="px-4 py-2 bg-[#3b82f6] rounded-lg text-white flex items-center gap-2 disabled:opacity-60">
+                  {addingEmployee && <Loader2 className="w-4 h-4 animate-spin" />}
+                  Add Employee
+                </button>
               </div>
             </form>
           </div>

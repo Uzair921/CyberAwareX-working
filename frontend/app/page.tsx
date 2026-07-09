@@ -4,18 +4,16 @@ import { useEffect } from 'react';
 import { useRouter } from 'next/navigation';
 import { useAuth } from '@/lib/auth-context';
 import { Loader2 } from 'lucide-react';
+import Layout from '@/components/Layout';
+import DashboardPage from './dashboard/page';
 
 export default function RootPage() {
   const { isAuthenticated, loading } = useAuth();
   const router = useRouter();
 
   useEffect(() => {
-    if (!loading) {
-      if (isAuthenticated) {
-        router.push('/organizations');
-      } else {
-        router.push('/login');
-      }
+    if (!loading && !isAuthenticated) {
+      router.replace('/login');
     }
   }, [isAuthenticated, loading, router]);
 
@@ -27,5 +25,13 @@ export default function RootPage() {
     );
   }
 
-  return null;
+  if (!isAuthenticated) {
+    return null;
+  }
+
+  return (
+    <Layout>
+      <DashboardPage />
+    </Layout>
+  );
 }

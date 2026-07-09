@@ -1,0 +1,57 @@
+'use client';
+
+import { useState, useEffect } from 'react';
+import Layout from '@/components/Layout';
+import { useAuth } from '@/lib/auth-context';
+import { api } from '@/lib/api';
+import { isSuperAdmin, isOrgAdmin } from '@/lib/permissions';
+import { Building2, Users, Mail, TrendingUp, Shield, Activity, Target, BarChart3 } from 'lucide-react';
+
+export default function DashboardPage() {
+  const { user } = useAuth();
+  const role = user?.role;
+
+  const [orgStats, setOrgStats] = useState({ total_organizations: 0, active_organizations: 0 });
+  const [deptStats, setDeptStats] = useState({ total_departments: 0, active_departments: 0 });
+  const [userStats, setUserStats] = useState({ total_users: 0, active_users: 0, total_org_admins: 0 });
+  const [apiHealthy, setApiHealthy] = useState<boolean | null>(null);
+  const [loading, setLoading] = useState(true);
+
+  useEffect(() => {
+    fetchDashboardData();
+    const interval = setInterval(fetchDashboardData, 30000);
+    return () => clearInterval(interval);
+  }, [role]);
+
+  const fetchDashboardData = async () => {
+    try {
+      const healthRes = await api.get('/health');
+      setApiHealthy(healthRes.data?.status === 'healthy');
+    } catch {
+      setApiHealthy(false);
+    }
+
+    if (isSuperAdmin(role)) {
+      try {
+        const res = await api.get('/api/v1/organizations/stats');
+        setOrgStats(res.data);
+      } catch (error) {
+        console.error('Failed to fetch organization stats:', error);
+      }
+    }
+
+    if (isOrgAdmin(role)) {
+      try {
+        const [deptRes, userRes] = await Promise.all([
+          api.get('/api/v1/departments/stats'),
+          api.get('/api/v1/users/stats'),
+        ]);
+        setDeptStats(deptRes.data);
+        setUserStats(userRes.data);
+      } catch (error) {
+        console.error('Failed to fetch org_admin stats:', error);
+      }
+    }
+
+    setLoading(false);
+  };

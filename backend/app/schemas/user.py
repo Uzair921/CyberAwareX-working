@@ -58,6 +58,7 @@ class UserResponse(BaseModel):
 
 class UserUpdate(BaseModel):
     full_name: Optional[str] = None
+    branch_id: Optional[str] = None
     email: Optional[EmailStr] = None
     employee_id: Optional[str] = None
     secondary_email: Optional[EmailStr] = None

@@ -19,4 +19,4 @@ class DomainRecord(Base):
     
     created_at = Column(DateTime, default=datetime.utcnow)
     
-    organization = relationship("Organization", back_populates="domains")
+    organization = relationship("Organization")

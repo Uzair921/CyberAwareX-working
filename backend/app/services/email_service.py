@@ -72,6 +72,26 @@ class EmailService:
             return False
     
     @staticmethod
+    async def send_email(to_email: str, subject: str, html_content: str, from_name: str = "CyberAwareX") -> bool:
+        """Send a simple, generic email (used for invitations, notifications, etc.)"""
+        msg = MIMEMultipart()
+        msg['From'] = f"{from_name} <{SMTP_USER}>"
+        msg['To'] = to_email
+        msg['Subject'] = subject
+        msg.attach(MIMEText(html_content, 'html'))
+        try:
+            server = smtplib.SMTP(SMTP_HOST, SMTP_PORT)
+            server.starttls()
+            server.login(SMTP_USER, SMTP_PASSWORD)
+            server.send_message(msg)
+            server.quit()
+            logger.info(f"Email sent to {to_email}")
+            return True
+        except Exception as e:
+            logger.error(f"Failed to send email to {to_email}: {e}")
+            return False
+
+    @staticmethod
     async def send_bulk_emails(campaign_id: str, recipients: List[dict]) -> dict:
         """Send bulk emails for a campaign"""
         

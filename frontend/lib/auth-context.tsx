@@ -1,7 +1,8 @@
 'use client';
 
-import React, { createContext, useContext, useState, useEffect } from 'react';
-import { api, setAuthToken } from './api';
+import { createContext, useContext, useState, useEffect, ReactNode } from 'react';
+import { api } from './api';
+import { useRouter } from 'next/navigation';
 import toast from 'react-hot-toast';
 
 interface User {
@@ -15,43 +16,37 @@ interface User {
 interface AuthContextType {
   user: User | null;
   loading: boolean;
-  login: (username: string, password: string) => Promise<boolean>;
+  login: (username: string, password: string) => Promise<void>;
   logout: () => void;
   isAuthenticated: boolean;
 }
 
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
 
-export function AuthProvider({ children }: { children: React.ReactNode }) {
+export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<User | null>(null);
   const [loading, setLoading] = useState(true);
+  const router = useRouter();
 
   useEffect(() => {
+    // Check for stored user
+    const storedUser = localStorage.getItem('user');
     const token = localStorage.getItem('access_token');
-    if (token) {
-      setAuthToken(token);
-      fetchUser();
-    } else {
-      setLoading(false);
+    
+    if (storedUser && token) {
+      try {
+        setUser(JSON.parse(storedUser));
+        // Set token in axios headers
+        api.defaults.headers.common['Authorization'] = `Bearer ${token}`;
+      } catch (e) {
+        localStorage.removeItem('user');
+        localStorage.removeItem('access_token');
+      }
     }
+    setLoading(false);
   }, []);
 
-  const fetchUser = async () => {
-    try {
-      const response = await api.get('/api/v1/auth/me');
-      setUser(response.data);
-    } catch (error: any) {
-      console.error('Failed to fetch user:', error);
-      if (error.response?.status === 401) {
-        localStorage.removeItem('access_token');
-        setAuthToken(null);
-      }
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  const login = async (username: string, password: string): Promise<boolean> => {
+  const login = async (username: string, password: string) => {
     try {
       const formData = new URLSearchParams();
       formData.append('username', username);
@@ -63,41 +58,36 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         },
       });
       
-      const { access_token } = response.data;
-      
-      if (access_token) {
-        localStorage.setItem('access_token', access_token);
-        setAuthToken(access_token);
-        await fetchUser();
-        toast.success('Login successful!');
-        return true;
-      }
-      return false;
+      const { access_token, user } = response.data;
+      localStorage.setItem('access_token', access_token);
+      localStorage.setItem('user', JSON.stringify(user));
+      api.defaults.headers.common['Authorization'] = `Bearer ${access_token}`;
+      setUser(user);
+      toast.success('Login successful!');
+      router.push('/dashboard');
     } catch (error: any) {
-      console.error('Login error:', error);
       toast.error(error.response?.data?.detail || 'Login failed');
-      return false;
+      throw error;
     }
   };
 
   const logout = () => {
     localStorage.removeItem('access_token');
-    setAuthToken(null);
+    localStorage.removeItem('user');
+    delete api.defaults.headers.common['Authorization'];
     setUser(null);
+    router.push('/login');
     toast.success('Logged out');
-    window.location.href = '/login';
   };
 
   return (
-    <AuthContext.Provider
-      value={{
-        user,
-        loading,
-        login,
-        logout,
-        isAuthenticated: !!user,
-      }}
-    >
+    <AuthContext.Provider value={{
+      user,
+      loading,
+      login,
+      logout,
+      isAuthenticated: !!user,
+    }}>
       {children}
     </AuthContext.Provider>
   );

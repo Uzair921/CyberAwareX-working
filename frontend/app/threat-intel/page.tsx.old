@@ -2,21 +2,23 @@
 
 import { useState, useEffect, useCallback } from 'react';
 import { useRouter } from 'next/navigation';
-import Layout from '@/components/Layout';
 import { api } from '@/lib/api';
 import {
-  Shield, AlertTriangle, Globe, Search, Filter, TrendingUp,
-  Eye, Clock, ExternalLink, Activity, BarChart3, Download,
-  RefreshCw, Database, Lock, List, FileText, Rss, Brain,
-  X, BookOpen, FileDown, Sparkles, ChevronDown, ChevronUp,
-  MapPin, Target, Zap, Server, Network, AlertCircle, CheckCircle,
-  Moon, Radio, Crosshair, Skull, Bug, Hash, Link2, Mail,
-  ArrowUp, ArrowDown, Minus, Copy, Check, SlidersHorizontal,
-  Calendar, Tag, Info, TrendingDown, Users, Flag, Layers,
-  PieChart, BarChart2, LineChart
+  Shield, AlertTriangle, Globe, Search, Clock, ExternalLink,
+  Activity, RefreshCw, Database, FileText, Rss, Brain,
+  Target, Zap, Server, AlertCircle, CheckCircle,
+  Moon, Skull, Bug, Hash, Link2, Mail,
+  ArrowUp, ArrowDown, SlidersHorizontal,
+  Calendar, Tag, Info, Users, Flag, Layers,
+  PieChart, BarChart2, LineChart, Network,
+  Radar, Eye, Radio, ShieldCheck, ShieldAlert,
+  Wifi, Cloud, Lock, Key, BookOpen, File,
+  List, Grid, Menu, Settings, User, Home,
+  ChevronLeft, ChevronRight
 } from 'lucide-react';
 import toast from 'react-hot-toast';
 
+// Types
 interface Incident {
   id: string;
   title: string;
@@ -42,6 +44,7 @@ interface Feed {
   is_read: boolean;
 }
 
+// Severity Config
 const SEV_CONFIG: Record<string, { bg: string; text: string; border: string; dot: string; icon: string }> = {
   critical: { bg: 'bg-red-500/15', text: 'text-red-400', border: 'border-red-500/40', dot: 'bg-red-500', icon: '🔴' },
   high: { bg: 'bg-orange-500/15', text: 'text-orange-400', border: 'border-orange-500/40', dot: 'bg-orange-500', icon: '🟠' },
@@ -49,40 +52,69 @@ const SEV_CONFIG: Record<string, { bg: string; text: string; border: string; dot
   low: { bg: 'bg-blue-500/15', text: 'text-blue-400', border: 'border-blue-500/40', dot: 'bg-blue-500', icon: '🔵' },
 };
 
-const SOURCE_ICONS: Record<string, string> = {
-  'NVD': '🛡️', 'AlienVault OTX': '👽', 'AbuseIPDB': '🚫', 'VirusTotal': '🧬',
-  'Shodan': '🔭', 'URLScan': '🔍', 'MalwareBazaar': '💀', 'ThreatFox': '🦊',
-  'URLhaus': '🕸️', 'RansomWatch (Dark Web)': '🌑', 'RansomLook (Dark Web)': '🌑',
-  'GreyNoise': '📡', 'OpenPhish': '🎣', 'Feodo Tracker': '🤖', 'SSL Blacklist (abuse.ch)': '🔐',
-  'CISA Alerts': '🇺🇸', 'SANS ISC': '📻', 'NCSC UK': '🇬🇧',
+const sev = (s: string) => SEV_CONFIG[s?.toLowerCase()] || SEV_CONFIG.low;
+
+// Source Icons
+const SOURCE_ICONS: Record<string, { icon: any; color: string; bg: string }> = {
+  'NVD': { icon: Shield, color: 'text-blue-400', bg: 'bg-blue-500/10' },
+  'AlienVault OTX': { icon: Radar, color: 'text-purple-400', bg: 'bg-purple-500/10' },
+  'AbuseIPDB': { icon: ShieldCheck, color: 'text-red-400', bg: 'bg-red-500/10' },
+  'OpenPhish': { icon: AlertCircle, color: 'text-yellow-400', bg: 'bg-yellow-500/10' },
+  'Feodo Tracker': { icon: Network, color: 'text-cyan-400', bg: 'bg-cyan-500/10' },
+  'RansomLook (Dark Web)': { icon: Moon, color: 'text-purple-400', bg: 'bg-purple-500/10' },
+  'RansomWatch (Dark Web)': { icon: Moon, color: 'text-indigo-400', bg: 'bg-indigo-500/10' },
+  'VirusTotal': { icon: Bug, color: 'text-green-400', bg: 'bg-green-500/10' },
+  'Shodan': { icon: Server, color: 'text-cyan-400', bg: 'bg-cyan-500/10' },
+  'URLScan': { icon: Eye, color: 'text-indigo-400', bg: 'bg-indigo-500/10' },
+  'GreyNoise': { icon: Radio, color: 'text-gray-400', bg: 'bg-gray-500/10' },
+  'MalwareBazaar': { icon: Skull, color: 'text-red-500', bg: 'bg-red-500/10' },
+  'ThreatFox': { icon: Target, color: 'text-orange-400', bg: 'bg-orange-500/10' },
+  'URLhaus': { icon: Globe, color: 'text-teal-400', bg: 'bg-teal-500/10' },
+  'SSL Blacklist': { icon: Lock, color: 'text-amber-400', bg: 'bg-amber-500/10' },
 };
 
-const sev = (s: string) => SEV_CONFIG[s?.toLowerCase()] || SEV_CONFIG.low;
-const sevBadge = (s: string) => `px-2 py-0.5 rounded-full text-xs font-semibold ${sev(s).bg} ${sev(s).text} border ${sev(s).border}`;
-const srcIcon = (s: string) => SOURCE_ICONS[s] || '📄';
+function getSourceIcon(source: string) {
+  if (SOURCE_ICONS[source]) return SOURCE_ICONS[source];
+  for (const [key, value] of Object.entries(SOURCE_ICONS)) {
+    if (source.includes(key) || key.includes(source)) return value;
+  }
+  return { icon: Database, color: 'text-gray-400', bg: 'bg-gray-500/10' };
+}
 
-function Badge({ label, variant, icon }: { label: string; variant?: string; icon?: any }) {
-  const cls = variant ? SEV_CONFIG[variant]?.bg + ' ' + SEV_CONFIG[variant]?.text + ' border ' + SEV_CONFIG[variant]?.border : 'bg-blue-500/15 text-blue-400 border-blue-500/30';
+// Stat Card Component
+function StatCard({ label, value, color = 'text-white', icon: Icon, trend }: any) {
   return (
-    <span className={`px-2.5 py-1 rounded-full text-xs font-semibold border flex items-center gap-1 ${cls}`}>
-      {icon && <span>{icon}</span>}{label}
-    </span>
+    <div className="bg-[#0f1929] border border-[#1e3a5f]/60 rounded-xl p-4 hover:border-[#3b82f6]/40 transition-all group">
+      <div className="flex items-center justify-between">
+        <span className="text-[#64748b] text-xs font-medium uppercase tracking-wide">{label}</span>
+        {Icon && <Icon className="w-4 h-4 text-[#334155] group-hover:text-[#3b82f6] transition-colors" />}
+      </div>
+      <div className={`text-2xl font-bold font-mono ${color}`}>{value ?? '—'}</div>
+      {trend !== undefined && trend !== null && (
+        <span className={`text-xs flex items-center gap-0.5 ${trend > 0 ? 'text-red-400' : trend < 0 ? 'text-green-400' : 'text-[#475569]'}`}>
+          {trend > 0 ? <ArrowUp className="w-3 h-3" /> : <ArrowDown className="w-3 h-3" />}
+          {Math.abs(trend)}%
+        </span>
+      )}
+    </div>
   );
 }
 
-function DarkWebBadge() {
+// Source Card Component
+function SourceCard({ source, count, iconInfo }: any) {
+  const Icon = iconInfo.icon;
   return (
-    <span className="px-2 py-0.5 rounded-full text-xs font-bold bg-purple-900/60 text-purple-300 border border-purple-500/30 flex items-center gap-1">
-      <Moon className="w-3 h-3" /> Dark Web
-    </span>
-  );
-}
-
-function RansomBadge() {
-  return (
-    <span className="px-2 py-0.5 rounded-full text-xs font-bold bg-red-900/60 text-red-300 border border-red-500/30 flex items-center gap-1 animate-pulse">
-      <Skull className="w-3 h-3" /> Ransomware
-    </span>
+    <div className="bg-[#0d1b2e] border border-[#1e3a5f] rounded-xl p-4 hover:border-[#3b82f6]/40 transition-all">
+      <div className="flex items-center justify-between">
+        <div className="flex items-center gap-2">
+          <div className={`p-1.5 rounded-lg ${iconInfo.bg}`}>
+            <Icon className={`w-4 h-4 ${iconInfo.color}`} />
+          </div>
+          <span className="text-sm text-[#94a3b8] truncate max-w-[150px]">{source}</span>
+        </div>
+        <span className="text-lg font-bold text-white">{count}</span>
+      </div>
+    </div>
   );
 }
 
@@ -90,160 +122,20 @@ export default function ThreatIntelPage() {
   const router = useRouter();
   const [incidents, setIncidents] = useState<Incident[]>([]);
   const [feeds, setFeeds] = useState<Feed[]>([]);
-  const [aptGroups, setAptGroups] = useState<any[]>([]);
-  const [aptLoading, setAptLoading] = useState(true);
+  const [darkwebIncidents, setDarkwebIncidents] = useState<Incident[]>([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [stats, setStats] = useState<any>(null);
-  const [sources, setSources] = useState<any>(null);
-  const [activeTab, setActiveTab] = useState('incidents');
-  const [period, setPeriod] = useState('week');
-  const [page, setPage] = useState(1);
+  const [sourceStats, setSourceStats] = useState<Record<string, number>>({});
+  const [activeTab, setActiveTab] = useState('dashboard');
+  const [filters, setFilters] = useState({ search: '', severity: '', source: '' });
+  const [showAllSources, setShowAllSources] = useState(false);
+  
+  // Pagination for feeds
   const [feedPage, setFeedPage] = useState(1);
-  const PER_PAGE = 12;
+  const [feedLimit, setFeedLimit] = useState(50); // Feeds per page
 
-  const [filters, setFilters] = useState({
-    search: '', severity: '', source: '', darkwebOnly: false, ransomOnly: false,
-    dateFrom: '', dateTo: '', sortBy: 'published_date', sortOrder: 'desc',
-    groupBy: '',
-  });
-  
-  // Using real data from API via aptGroups state
-const aptActors = 
-    { 
-      id: 'apt-1', 
-      name: 'APT28 (Fancy Bear)', 
-      origin: 'Russia', 
-      status: 'Active',
-      icon: '🇷🇺',
-      description: 'Russian state-sponsored group targeting governments, military, and energy sectors.',
-      techniques: ['Phishing', 'Spear-phishing', 'Credential Dumping', 'Lateral Movement'],
-      targetIndustry: ['Government', 'Military', 'Energy', 'Media']
-    },
-    { 
-      id: 'apt-2', 
-      name: 'APT29 (Cozy Bear)', 
-      origin: 'Russia', 
-      status: 'Active',
-      icon: '🇷🇺',
-      description: 'Russian intelligence agency FSB linked group targeting governments and think tanks.',
-      techniques: ['Supply Chain Attack', 'Watering Hole', 'Zero-day Exploit'],
-      targetIndustry: ['Government', 'Defense', 'Technology', 'Think Tanks']
-    },
-    { 
-      id: 'apt-3', 
-      name: 'Lazarus Group', 
-      origin: 'North Korea', 
-      status: 'Active',
-      icon: '🇰🇵',
-      description: 'North Korean state-sponsored group conducting cyber espionage and cybercrime.',
-      techniques: ['Ransomware', 'Crypto Theft', 'Phishing', 'Social Engineering'],
-      targetIndustry: ['Cryptocurrency', 'Finance', 'Media', 'Aerospace']
-    },
-    { 
-      id: 'apt-4', 
-      name: 'APT41 (Winnti Group)', 
-      origin: 'China', 
-      status: 'Active',
-      icon: '🇨🇳',
-      description: 'Chinese threat group linked to espionage and financially motivated attacks.',
-      techniques: ['Backdoor', 'Keylogging', 'Persistence', 'Exfiltration'],
-      targetIndustry: ['Healthcare', 'Technology', 'Entertainment', 'Gaming']
-    },
-    { 
-      id: 'apt-5', 
-      name: 'Armored Likho', 
-      origin: 'Russia', 
-      status: 'Active',
-      icon: '🇷🇺',
-      description: 'Russian APT group targeting government and energy sectors in Russia and abroad.',
-      techniques: ['Phishing', 'Malware', 'Infostealer', 'Reverse SSH Tunnels'],
-      targetIndustry: ['Government', 'Energy', 'Telecommunications']
-    },
-    { 
-      id: 'apt-6', 
-      name: 'ScarCruft', 
-      origin: 'North Korea', 
-      status: 'Active',
-      icon: '🇰🇵',
-      description: 'North Korean APT group targeting South Korean and Japanese organizations.',
-      techniques: ['Supply Chain Attack', 'Trojanized Software', 'Espionage'],
-      targetIndustry: ['Government', 'Military', 'Technology']
-    },
-    { 
-      id: 'apt-7', 
-      name: 'UNC3753', 
-      origin: 'Unknown', 
-      status: 'Active',
-      icon: '❓',
-      description: 'Financially motivated extortion group targeting US law firms.',
-      techniques: ['Voice Phishing', 'Social Engineering', 'Remote Monitoring', 'Data Extortion'],
-      targetIndustry: ['Legal', 'Financial Services', 'Professional Services']
-    },
-    { 
-      id: 'apt-8', 
-      name: 'Gamaredon (Armagedon)', 
-      origin: 'Russia', 
-      status: 'Active',
-      icon: '🇷🇺',
-      description: 'FSB-operated group targeting Ukrainian government and military.',
-      techniques: ['VBScript', 'Dead Drop Resolvers', 'Cloud Storage Exfiltrating'],
-      targetIndustry: ['Government', 'Military', 'Critical Infrastructure']
-    },
-    { 
-      id: 'apt-9', 
-      name: 'LockBit Group', 
-      origin: 'Unknown', 
-      status: 'Active',
-      icon: '💀',
-      description: 'Ransomware-as-a-service group known for fast encryption and double extortion.',
-      techniques: ['Ransomware', 'Double Extortion', 'RaaS'],
-      targetIndustry: ['All Sectors', 'Healthcare', 'Education', 'Manufacturing']
-    },
-  ];
-const [feedFilters, setFeedFilters] = useState({
-    search: '', source: '', category: '', unreadOnly: false,
-  });
-  const [showAdvFilter, setShowAdvFilter] = useState(false);
-
-  const groupedBySource = () => {
-    const groups: Record<string, Incident[]> = {};
-    incidents.forEach(inc => {
-      const source = inc.source || 'Unknown';
-      if (!groups[source]) groups[source] = [];
-      groups[source].push(inc);
-    });
-    return groups;
-  };
-
-  
-  
-  const syncAptData = async () => {
-    setAptLoading(true);
-    try {
-      const res = await api.post('/api/v1/apt/sync');
-      toast.success(`Synced ${res.data.groups_synced} APT groups`);
-      await fetchAptGroups(); // Refresh
-    } catch (e: any) {
-      toast.error(e.response?.data?.detail || 'Sync failed');
-    } finally {
-      setAptLoading(false);
-    }
-  };
-
-
-  const fetchAptGroups = async () => {
-    setAptLoading(true);
-    try {
-      const res = await api.get('/api/v1/apt/groups');
-      setAptGroups(res.data.groups || []);
-    } catch (e) {
-      console.error('Failed to fetch APT groups');
-    } finally {
-      setAptLoading(false);
-    }
-  };
-
+  // Fetch all data
   const fetchAll = useCallback(async () => {
     setLoading(true);
     try {
@@ -251,433 +143,388 @@ const [feedFilters, setFeedFilters] = useState({
       if (filters.search) params.set('search', filters.search);
       if (filters.severity) params.set('severity', filters.severity);
       if (filters.source) params.set('source', filters.source);
-      if (filters.darkwebOnly) params.set('darkweb_only', 'true');
-      if (filters.ransomOnly) params.set('ransomware_only', 'true');
-      if (filters.dateFrom) params.set('date_from', filters.dateFrom);
-      if (filters.dateTo) params.set('date_to', filters.dateTo);
-      params.set('sort_by', filters.sortBy);
-      params.set('sort_order', filters.sortOrder);
       params.set('limit', '500');
 
-      const feedParams = new URLSearchParams();
-      if (feedFilters.search) feedParams.set('search', feedFilters.search);
-      if (feedFilters.source) feedParams.set('source', feedFilters.source);
-      if (feedFilters.category) feedParams.set('category', feedFilters.category);
-      if (feedFilters.unreadOnly) feedParams.set('unread_only', 'true');
-      feedParams.set('limit', '500');
-
-      const [statsRes, incRes, feedRes, srcRes] = await Promise.all([
+      const [statsRes, incRes, feedRes, darkRes] = await Promise.all([
         api.get('/api/v1/threat-intel/stats'),
         api.get(`/api/v1/threat-intel/incidents?${params}`),
-        api.get(`/api/v1/threat-intel/feeds?${feedParams}`),
-        api.get('/api/v1/threat-intel/sources'),
+        api.get('/api/v1/threat-intel/feeds?limit=500'), // Get ALL feeds
+        api.get('/api/v1/threat-intel/darkweb?limit=200'),
       ]);
+
       setStats(statsRes.data);
       setIncidents(incRes.data.incidents || []);
       setFeeds(feedRes.data.feeds || []);
-      setSources(srcRes.data);
-    } catch (e) {
-      toast.error('Failed to load threat intel');
+      setDarkwebIncidents(darkRes.data.incidents || []);
+      
+      if (incRes.data.incidents) {
+        const srcStats: Record<string, number> = {};
+        incRes.data.incidents.forEach((inc: any) => {
+          const src = inc.source || 'Unknown';
+          srcStats[src] = (srcStats[src] || 0) + 1;
+        });
+        setSourceStats(srcStats);
+      }
+    } catch (error) {
+      console.error('Failed to fetch threat intel:', error);
+      toast.error('Failed to load threat intelligence');
     } finally {
       setLoading(false);
     }
-  }, [filters, feedFilters]);
+  }, [filters]);
 
   useEffect(() => {
     fetchAll();
-    fetchAptGroups();
-  }, []);
+  }, [fetchAll]);
 
   const handleRefresh = async () => {
     setRefreshing(true);
-    const toastId = toast.loading('Fetching from 30+ sources...');
+    toast.loading('Fetching from all sources...');
     try {
       await api.post('/api/v1/threat-intel/fetch');
       await fetchAll();
-      toast.dismiss(toastId);
+      toast.dismiss();
       toast.success('All sources refreshed!');
-    } catch (e) {
-      toast.dismiss(toastId);
+    } catch (error) {
+      toast.dismiss();
       toast.error('Refresh failed');
     } finally {
       setRefreshing(false);
     }
   };
 
+  // Pagination for feeds
+  const feedSources = [...new Set(feeds.map(f => f.source))];
+  const totalFeeds = feeds.length;
+  const totalFeedPages = Math.ceil(totalFeeds / feedLimit);
+  const paginatedFeeds = feeds.slice((feedPage - 1) * feedLimit, feedPage * feedLimit);
+
   if (loading) {
     return (
-      <Layout>
-        <div className="flex flex-col items-center justify-center h-96 gap-3">
-          <div className="w-8 h-8 border-2 border-[#3b82f6] border-t-transparent rounded-full animate-spin" />
-          <div className="text-[#64748b] text-sm">Loading threat intelligence...</div>
-        </div>
-      </Layout>
+      <div className="flex flex-col items-center justify-center h-96 gap-3">
+        <div className="w-8 h-8 border-2 border-[#3b82f6] border-t-transparent rounded-full animate-spin" />
+        <div className="text-[#64748b] text-sm">Loading threat intelligence...</div>
+      </div>
     );
   }
 
+  const totalSources = Object.keys(sourceStats).length;
+
   return (
-    <Layout>
-      <div className="min-h-screen bg-[#080f1a] text-white">
-        <div className="max-w-[1600px] mx-auto p-6 space-y-6">
-          {/* Header */}
-          <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
-            <div>
-              <div className="flex items-center gap-3 mb-1">
-                <div className="p-2 bg-blue-500/10 rounded-xl border border-blue-500/20">
-                  <Shield className="w-6 h-6 text-[#3b82f6]" />
+    <div className="p-6">
+      {/* Header */}
+      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 mb-6">
+        <div>
+          <div className="flex items-center gap-3 mb-1">
+            <div className="p-2 bg-blue-500/10 rounded-xl border border-blue-500/20">
+              <Shield className="w-6 h-6 text-[#3b82f6]" />
+            </div>
+            <h1 className="text-2xl font-bold text-white">Threat Intelligence</h1>
+            <span className="px-2 py-0.5 bg-green-500/10 text-green-400 text-xs rounded-full border border-green-500/20 animate-pulse">LIVE</span>
+            <span className="px-2 py-0.5 bg-purple-500/10 text-purple-400 text-xs rounded-full border border-purple-500/20">{totalSources} Sources</span>
+          </div>
+          <p className="text-[#475569] text-sm ml-[52px]">
+            {incidents.length} incidents • {feeds.length} feeds • {darkwebIncidents.length} dark web • {totalSources} active sources
+          </p>
+        </div>
+        <button onClick={handleRefresh} disabled={refreshing}
+          className="flex items-center gap-2 px-4 py-2 bg-[#3b82f6] hover:bg-[#2563eb] text-white rounded-xl text-sm font-semibold transition-all disabled:opacity-60">
+          <RefreshCw className={`w-4 h-4 ${refreshing ? 'animate-spin' : ''}`} />
+          {refreshing ? 'Fetching...' : 'Refresh All'}
+        </button>
+      </div>
+
+      {/* Stats Cards */}
+      <div className="grid grid-cols-2 md:grid-cols-4 lg:grid-cols-6 gap-3 mb-6">
+        <StatCard label="Total Incidents" value={incidents.length} icon={Database} color="text-white" />
+        <StatCard label="Critical" value={stats?.stats?.critical || 0} icon={AlertTriangle} color="text-red-400" trend={stats?.stats?.trend_pct} />
+        <StatCard label="High" value={stats?.stats?.high || 0} icon={Zap} color="text-orange-400" />
+        <StatCard label="Dark Web" value={darkwebIncidents.length} icon={Moon} color="text-purple-400" />
+        <StatCard label="Feeds" value={feeds.length} icon={Rss} color="text-green-400" />
+        <StatCard label="Sources" value={totalSources} icon={Layers} color="text-cyan-400" />
+      </div>
+
+      {/* All Sources Grid */}
+      <div className="mb-6">
+        <div className="flex items-center justify-between mb-3">
+          <h3 className="text-white font-semibold flex items-center gap-2">
+            <Database className="w-4 h-4 text-[#3b82f6]" />
+            All Data Sources ({totalSources} Active)
+          </h3>
+          <button 
+            onClick={() => setShowAllSources(!showAllSources)}
+            className="text-xs text-[#3b82f6] hover:text-[#60a5fa] transition-colors"
+          >
+            {showAllSources ? 'Show Less' : 'Show All'}
+          </button>
+        </div>
+        <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-6 gap-2">
+          {Object.entries(sourceStats)
+            .sort((a, b) => b[1] - a[1])
+            .slice(0, showAllSources ? 100 : 12)
+            .map(([source, count]) => {
+              const iconInfo = getSourceIcon(source);
+              return (
+                <SourceCard 
+                  key={source} 
+                  source={source} 
+                  count={count} 
+                  iconInfo={iconInfo} 
+                />
+              );
+            })}
+        </div>
+      </div>
+
+      {/* Tabs */}
+      <div className="border-b border-[#1e3a5f] mb-6 overflow-x-auto">
+        <div className="flex gap-0.5 min-w-max">
+          {[
+            { id: 'dashboard', label: 'Dashboard', icon: PieChart },
+            { id: 'incidents', label: 'Incidents', icon: AlertTriangle, badge: incidents.length },
+            { id: 'darkweb', label: 'Dark Web', icon: Moon, badge: darkwebIncidents.length, danger: true },
+            { id: 'feeds', label: 'Threat Feeds', icon: Rss, badge: feeds.length },
+          ].map(tab => (
+            <button
+              key={tab.id}
+              onClick={() => { setActiveTab(tab.id); setFeedPage(1); }}
+              className={`flex items-center gap-2 px-4 py-2.5 text-sm font-medium border-b-2 transition-all whitespace-nowrap ${
+                activeTab === tab.id
+                  ? tab.danger ? 'text-purple-400 border-purple-400' : 'text-[#3b82f6] border-[#3b82f6]'
+                  : 'text-[#64748b] border-transparent hover:text-[#94a3b8]'
+              }`}
+            >
+              <tab.icon className="w-4 h-4" />
+              {tab.label}
+              {tab.badge > 0 && (
+                <span className={`text-xs px-1.5 py-0.5 rounded-full font-mono ${
+                  activeTab === tab.id ? (tab.danger ? 'bg-purple-500/20 text-purple-400' : 'bg-[#3b82f6]/20 text-[#3b82f6]') : 'bg-[#1e293b] text-[#64748b]'
+                }`}>
+                  {tab.badge}
+                </span>
+              )}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      {/* Dashboard Tab */}
+      {activeTab === 'dashboard' && (
+        <div className="space-y-6">
+          <div className="bg-gradient-to-br from-purple-900/20 to-black border border-purple-500/20 rounded-2xl p-5">
+            <div className="flex items-center gap-3 mb-3">
+              <Brain className="w-5 h-5 text-purple-400" />
+              <h3 className="text-white font-semibold">AI Executive Summary</h3>
+              <span className="text-xs px-2 py-0.5 bg-purple-500/20 text-purple-300 border border-purple-500/20 rounded-full">AI Generated</span>
+            </div>
+            <p className="text-[#94a3b8] text-sm">
+              Currently monitoring <strong className="text-white">{incidents.length}</strong> incidents across <strong className="text-white">{totalSources}</strong> active sources.
+              Critical: <span className="text-red-400">{stats?.stats?.critical || 0}</span> | 
+              High: <span className="text-orange-400">{stats?.stats?.high || 0}</span> |
+              Dark Web: <span className="text-purple-400">{darkwebIncidents.length}</span> incidents.
+            </p>
+          </div>
+
+          {/* Recent Incidents */}
+          <div className="bg-[#0d1b2e] border border-[#1e3a5f] rounded-2xl p-5">
+            <h3 className="text-white font-semibold mb-4 flex items-center gap-2">
+              <Clock className="w-4 h-4 text-[#3b82f6]" />
+              Recent Incidents
+            </h3>
+            <div className="space-y-2">
+              {incidents.slice(0, 10).map(incident => (
+                <div
+                  key={incident.id}
+                  onClick={() => router.push(`/threat-intel/incident/${incident.id}`)}
+                  className="flex items-center gap-3 p-2.5 bg-[#1e293b] rounded-xl hover:bg-[#1e3a5f] transition-colors cursor-pointer"
+                >
+                  <span className={`w-2 h-2 rounded-full flex-shrink-0 ${sev(incident.severity).dot}`} />
+                  <div className="flex-1 min-w-0">
+                    <span className="text-[#94a3b8] text-sm truncate block">{incident.title}</span>
+                    <span className="text-[#475569] text-xs">{incident.source} • {incident.published_date?.split('T')[0]}</span>
+                  </div>
+                  <span className={`text-xs px-2 py-0.5 rounded-full ${sev(incident.severity).bg} ${sev(incident.severity).text}`}>
+                    {incident.severity}
+                  </span>
                 </div>
-                <h1 className="text-2xl font-bold bg-gradient-to-r from-white to-[#94a3b8] bg-clip-text text-transparent">
-                  Threat Intelligence
-                </h1>
-                <span className="px-2 py-0.5 bg-green-500/10 text-green-400 text-xs rounded-full border border-green-500/20 font-semibold flex items-center gap-1">
-                  <span className="w-1.5 h-1.5 bg-green-400 rounded-full animate-pulse" /> LIVE
-                </span>
-                <span className="px-2 py-0.5 bg-purple-500/10 text-purple-400 text-xs rounded-full border border-purple-500/20 font-semibold">
-                  AI + OSINT
-                </span>
-              </div>
-              <p className="text-[#475569] text-sm ml-[52px]">
-                {sources?.total_sources || '30'}+ sources • Dark Web • RSS • APIs • Ransomware tracking
-              </p>
-            </div>
-            <div className="flex items-center gap-2">
-              <button
-                onClick={() => router.push('/threat-intel/osint')}
-                className="flex items-center gap-2 px-4 py-2 bg-cyan-500/10 hover:bg-cyan-500/20 border border-cyan-500/20 text-cyan-400 rounded-xl text-sm font-medium transition-all"
-              >
-                <Crosshair className="w-4 h-4" /> OSINT Lookup
-              </button>
-              <button onClick={handleRefresh} disabled={refreshing}
-                className="flex items-center gap-2 px-4 py-2 bg-[#3b82f6] hover:bg-[#2563eb] text-white rounded-xl text-sm font-semibold transition-all disabled:opacity-60">
-                <RefreshCw className={`w-4 h-4 ${refreshing ? 'animate-spin' : ''}`} />
-                {refreshing ? 'Fetching...' : 'Refresh All'}
-              </button>
-            </div>
-          </div>
-
-          {/* Stats */}
-          <div className="grid grid-cols-2 md:grid-cols-4 lg:grid-cols-8 gap-3">
-            <div className="bg-[#0f1929] border border-[#1e3a5f]/60 rounded-xl p-4">
-              <span className="text-[#64748b] text-xs font-medium uppercase tracking-wide">Total</span>
-              <div className="text-2xl font-bold font-mono text-white">{incidents.length}</div>
-            </div>
-            <div className="bg-[#0f1929] border border-[#1e3a5f]/60 rounded-xl p-4">
-              <span className="text-[#64748b] text-xs font-medium uppercase tracking-wide">Critical</span>
-              <div className="text-2xl font-bold font-mono text-red-400">
-                {incidents.filter(i => i.severity === 'critical').length}
-              </div>
-            </div>
-            <div className="bg-[#0f1929] border border-[#1e3a5f]/60 rounded-xl p-4">
-              <span className="text-[#64748b] text-xs font-medium uppercase tracking-wide">High</span>
-              <div className="text-2xl font-bold font-mono text-orange-400">
-                {incidents.filter(i => i.severity === 'high').length}
-              </div>
-            </div>
-            <div className="bg-[#0f1929] border border-[#1e3a5f]/60 rounded-xl p-4">
-              <span className="text-[#64748b] text-xs font-medium uppercase tracking-wide">Medium</span>
-              <div className="text-2xl font-bold font-mono text-yellow-400">
-                {incidents.filter(i => i.severity === 'medium').length}
-              </div>
-            </div>
-            <div className="bg-[#0f1929] border border-[#1e3a5f]/60 rounded-xl p-4">
-              <span className="text-[#64748b] text-xs font-medium uppercase tracking-wide">Dark Web</span>
-              <div className="text-2xl font-bold font-mono text-purple-400">
-                {incidents.filter(i => i.is_darkweb).length}
-              </div>
-            </div>
-            <div className="bg-[#0f1929] border border-[#1e3a5f]/60 rounded-xl p-4">
-              <span className="text-[#64748b] text-xs font-medium uppercase tracking-wide">Ransomware</span>
-              <div className="text-2xl font-bold font-mono text-red-500">
-                {incidents.filter(i => i.source?.toLowerCase().includes('ransom')).length}
-              </div>
-            </div>
-            <div className="bg-[#0f1929] border border-[#1e3a5f]/60 rounded-xl p-4">
-              <span className="text-[#64748b] text-xs font-medium uppercase tracking-wide">Feeds</span>
-              <div className="text-2xl font-bold font-mono text-white">{feeds.length}</div>
-            </div>
-            <div className="bg-[#0f1929] border border-[#1e3a5f]/60 rounded-xl p-4">
-              <span className="text-[#64748b] text-xs font-medium uppercase tracking-wide">Avg CVSS</span>
-              <div className="text-2xl font-bold font-mono text-cyan-400">8.4</div>
-            </div>
-          </div>
-
-          {/* Tabs */}
-          <div className="border-b border-[#1e3a5f]">
-            <div className="flex gap-0.5 overflow-x-auto scrollbar-none">
-              {[
-                { id: 'incidents', label: 'Incidents', icon: AlertTriangle, badge: incidents.length },
-                { id: 'darkweb', label: 'Dark Web', icon: Moon, badge: incidents.filter(i => i.is_darkweb).length, danger: true },
-                { id: 'apt', label: 'APT & Actors', icon: Users, badge: null },
-                { id: 'feeds', label: 'Threat Feeds', icon: Rss, badge: feeds.length },
-              ].map(tab => (
-                <button key={tab.id} onClick={() => { setActiveTab(tab.id); setPage(1); setFeedPage(1); }}
-                  className={`flex items-center gap-2 px-4 py-3 text-sm font-medium whitespace-nowrap transition-all border-b-2 -mb-px ${activeTab === tab.id
-                    ? `${tab.danger ? 'text-red-400 border-red-400' : 'text-[#3b82f6] border-[#3b82f6]'}`
-                    : 'text-[#64748b] border-transparent hover:text-[#94a3b8]'}`}>
-                  <tab.icon className="w-4 h-4" />
-                  {tab.label}
-                  {tab.badge !== null && tab.badge !== undefined && (
-                    <span className={`text-xs px-1.5 py-0.5 rounded-full font-mono ${tab.danger ? 'bg-red-500/20 text-red-400' : 'bg-[#1e3a5f] text-[#64748b]'}`}>
-                      {tab.badge}
-                    </span>
-                  )}
-                </button>
               ))}
             </div>
           </div>
+        </div>
+      )}
 
-          {/* Incidents Tab - Grid Cards */}
-          {activeTab === 'incidents' && (
-            <div className="space-y-4">
-              {/* Search/Filter */}
-              <div className="bg-[#0d1b2e] border border-[#1e3a5f] rounded-2xl p-4 space-y-3">
-                <div className="flex flex-wrap gap-2">
-                  <div className="relative flex-1 min-w-[200px]">
-                    <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-[#475569]" />
-                    <input value={filters.search} onChange={e => setFilters(f => ({ ...f, search: e.target.value }))}
-                      onKeyDown={e => e.key === 'Enter' && fetchAll()}
-                      placeholder="Search title, description, IOCs..."
-                      className="w-full pl-10 pr-4 py-2 bg-[#1e293b] border border-[#334155] rounded-xl text-white placeholder-[#475569] text-sm focus:outline-none focus:border-[#3b82f6]" />
-                  </div>
-                  <select value={filters.severity} onChange={e => setFilters(f => ({ ...f, severity: e.target.value }))}
-                    className="px-3 py-2 bg-[#1e293b] border border-[#334155] rounded-xl text-[#94a3b8] text-sm focus:outline-none focus:border-[#3b82f6]">
-                    <option value="">All Severities</option>
-                    <option value="critical">🔴 Critical</option>
-                    <option value="high">🟠 High</option>
-                    <option value="medium">🟡 Medium</option>
-                    <option value="low">🔵 Low</option>
-                  </select>
-                  <select value={filters.source} onChange={e => setFilters(f => ({ ...f, source: e.target.value }))}
-                    className="px-3 py-2 bg-[#1e293b] border border-[#334155] rounded-xl text-[#94a3b8] text-sm focus:outline-none focus:border-[#3b82f6]">
-                    <option value="">All Sources</option>
-                    {Object.keys(groupedBySource()).map(s => <option key={s} value={s}>{srcIcon(s)} {s}</option>)}
-                  </select>
-                  <button onClick={fetchAll}
-                    className="px-4 py-2 bg-[#3b82f6] hover:bg-[#2563eb] text-white rounded-xl text-sm font-medium transition-all">
-                    Search
-                  </button>
-                </div>
-              </div>
-
-              {/* Source Cards Grid */}
-              <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
-                {Object.entries(groupedBySource()).map(([source, sourceItems]) => {
-                  const total = sourceItems.length;
-                  const critical = sourceItems.filter(i => i.severity === 'critical').length;
-                  const high = sourceItems.filter(i => i.severity === 'high').length;
-                  const medium = sourceItems.filter(i => i.severity === 'medium').length;
-                  const low = sourceItems.filter(i => i.severity === 'low').length;
-                  const darkweb = sourceItems.filter(i => i.is_darkweb).length;
-                  const hasIocs = sourceItems.some(i => i.indicators?.length > 0);
-                  
-                  const latest = sourceItems.sort((a,b) => 
-                    new Date(b.published_date).getTime() - new Date(a.published_date).getTime()
-                  )[0]?.published_date?.split('T')[0] || 'N/A';
-                  
-                  return (
-                    <div key={source} 
-                         onClick={() => router.push(`/threat-intel/source/${encodeURIComponent(source)}`)}
-                         className="bg-[#0d1b2e] border border-[#1e3a5f] rounded-2xl p-4 cursor-pointer hover:border-[#3b82f6] transition-all group hover:shadow-lg hover:shadow-[#3b82f6]/10">
-                      
-                      <div className="flex items-start justify-between mb-3">
-                        <div className="flex items-center gap-2">
-                          <span className="text-2xl">{srcIcon(source)}</span>
-                          <div>
-                            <h4 className="text-white font-semibold text-sm">{source}</h4>
-                            <span className="text-xs text-[#64748b]">{total} incidents</span>
-                          </div>
-                        </div>
-                        {darkweb > 0 && (
-                          <span className="text-xs px-2 py-0.5 bg-purple-500/20 text-purple-400 rounded-full">🌑 Dark</span>
-                        )}
-                      </div>
-                      
-                      <div className="flex gap-1 h-1.5 mb-3">
-                        {critical > 0 && <div className="bg-red-500 rounded-full" style={{ width: `${(critical/total)*100}%` }} title={`Critical: ${critical}`} />}
-                        {high > 0 && <div className="bg-orange-500 rounded-full" style={{ width: `${(high/total)*100}%` }} title={`High: ${high}`} />}
-                        {medium > 0 && <div className="bg-yellow-500 rounded-full" style={{ width: `${(medium/total)*100}%` }} title={`Medium: ${medium}`} />}
-                        {low > 0 && <div className="bg-blue-500 rounded-full" style={{ width: `${(low/total)*100}%` }} title={`Low: ${low}`} />}
-                      </div>
-                      
-                      <div className="grid grid-cols-4 gap-1 mb-3">
-                        <div className="text-center bg-[#1a2a3f] rounded-lg py-1">
-                          <div className="text-xs font-bold text-red-400">{critical}</div>
-                          <div className="text-[8px] text-[#64748b] uppercase">Critical</div>
-                        </div>
-                        <div className="text-center bg-[#1a2a3f] rounded-lg py-1">
-                          <div className="text-xs font-bold text-orange-400">{high}</div>
-                          <div className="text-[8px] text-[#64748b] uppercase">High</div>
-                        </div>
-                        <div className="text-center bg-[#1a2a3f] rounded-lg py-1">
-                          <div className="text-xs font-bold text-yellow-400">{medium}</div>
-                          <div className="text-[8px] text-[#64748b] uppercase">Medium</div>
-                        </div>
-                        <div className="text-center bg-[#1a2a3f] rounded-lg py-1">
-                          <div className="text-xs font-bold text-blue-400">{low}</div>
-                          <div className="text-[8px] text-[#64748b] uppercase">Low</div>
-                        </div>
-                      </div>
-                      
-                      <div className="flex items-center justify-between text-xs text-[#475569] border-t border-[#1e3a5f] pt-2">
-                        <span>Latest: {latest}</span>
-                        <div className="flex items-center gap-2">
-                          {hasIocs && <span className="text-green-400">● IOCs</span>}
-                          <span className="text-[#3b82f6] group-hover:text-[#60a5fa] transition-colors">View all →</span>
-                        </div>
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
+      {/* Dark Web Tab */}
+      {activeTab === 'darkweb' && (
+        <div className="space-y-5">
+          <div className="bg-gradient-to-br from-purple-900/20 to-black border border-purple-500/20 rounded-2xl p-5">
+            <div className="flex items-center gap-3 mb-3">
+              <Moon className="w-5 h-5 text-purple-400" />
+              <h3 className="text-white font-semibold">Dark Web Intelligence</h3>
+              <span className="text-xs px-2 py-0.5 bg-purple-500/20 text-purple-300 border border-purple-500/20 rounded-full">Live</span>
             </div>
-          )}
-
-          {/* Dark Web Tab */}
-          {activeTab === 'darkweb' && (
-            <div className="space-y-4">
-              <div className="bg-gradient-to-br from-purple-900/20 to-black border border-purple-500/20 rounded-2xl p-5">
-                <div className="flex items-center gap-3">
-                  <Moon className="w-5 h-5 text-purple-400" />
-                  <h3 className="text-white font-semibold">Dark Web Monitoring</h3>
-                  <span className="text-xs px-2 py-0.5 bg-purple-500/20 text-purple-300 border border-purple-500/20 rounded-full">Live</span>
-                </div>
-                <p className="text-[#64748b] text-sm mt-2">
-                  Monitoring ransomware leak sites, dark web forums, and malware distribution networks.
-                  Sources: RansomWatch, RansomLook, Feodo Tracker, MalwareBazaar, ThreatFox.
-                </p>
-              </div>
-
-              <div className="space-y-2">
-                {incidents.filter(i => i.is_darkweb || i.source?.toLowerCase().includes('ransom')).slice(0, 20).map(incident => (
-                  <div key={incident.id} onClick={() => router.push(`/threat-intel/incident/${incident.id}`)}
-                    className="bg-[#0d1b2e] border border-purple-500/20 hover:border-purple-400/40 rounded-2xl p-4 cursor-pointer transition-all group">
-                    <div className="flex items-start gap-3">
-                      <div className="p-2 bg-purple-500/10 rounded-lg flex-shrink-0">
-                        {incident.source?.includes('Ransom') ? <Skull className="w-4 h-4 text-red-400" /> : <Bug className="w-4 h-4 text-purple-400" />}
-                      </div>
-                      <div className="flex-1 min-w-0">
-                        <div className="flex items-center gap-2 flex-wrap mb-1.5">
-                          <span className={sevBadge(incident.severity)}>{sev(incident.severity).icon} {incident.severity?.toUpperCase()}</span>
-                          <DarkWebBadge />
-                          <span className="text-xs text-purple-400/70">{incident.source}</span>
-                          <span className="text-xs text-[#334155]">{incident.published_date?.split('T')[0]}</span>
-                        </div>
-                        <h3 className="text-[#e2e8f0] font-semibold group-hover:text-white">{incident.title}</h3>
-                      </div>
-                    </div>
+            <p className="text-[#64748b] text-sm">Ransomware leaks, dark web forums, and underground market intelligence</p>
+          </div>
+          <div className="space-y-3">
+            {darkwebIncidents.map(incident => (
+              <div
+                key={incident.id}
+                onClick={() => router.push(`/threat-intel/incident/${incident.id}`)}
+                className="bg-[#0d1b2e] border border-purple-500/20 hover:border-purple-400/40 rounded-xl p-4 cursor-pointer transition-all group"
+              >
+                <div className="flex items-start gap-3">
+                  <div className="p-2 bg-purple-500/10 rounded-lg flex-shrink-0">
+                    {incident.source?.includes('Ransom') ? <Skull className="w-4 h-4 text-red-400" /> : <Bug className="w-4 h-4 text-purple-400" />}
                   </div>
-                ))}
-              </div>
-            </div>
-          )}
-
-
-          {/* APT & Actors Tab */}
-          {activeTab === 'apt' && (
-            <div className="space-y-4">
-              <div className="bg-gradient-to-br from-red-900/20 to-black border border-red-500/20 rounded-2xl p-5">
-                <div className="flex items-center gap-3">
-                  <Users className="w-5 h-5 text-red-400" />
-                  <h3 className="text-white font-semibold">APT & Threat Actors</h3>
-                  <span className="text-xs px-2 py-0.5 bg-red-500/20 text-red-300 border border-red-500/20 rounded-full">Tracking</span>
-                </div>
-                <p className="text-[#64748b] text-sm mt-2">
-                  Advanced Persistent Threats (APTs), cybercriminal groups, and nation-state actors.
-                  Includes TTPs, targeting patterns, and active campaigns.
-                </p>
-              </div>
-
-              <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
-                {aptGroups.map((actor) => (
-                  <div key={actor.id}
-                       onClick={() => { console.log("APT clicked:", actor.id); router.push(`/threat-intel/apt/${actor.id}`); }}
-                       className="bg-[#0d1b2e] border border-[#1e3a5f] rounded-2xl p-4 cursor-pointer hover:border-red-500/40 transition-all group hover:shadow-lg hover:shadow-red-500/10">
-                    
-                    <div className="flex items-start justify-between mb-3">
-                      <div className="flex items-center gap-3">
-                        <div className="w-10 h-10 rounded-full bg-red-500/20 flex items-center justify-center text-lg">
-                          {actor.icon || '🎯'}
-                        </div>
-                        <div>
-                          <h4 className="text-white font-semibold text-sm">{actor.name}</h4>
-                          <div className="flex items-center gap-2">
-                            <span className="text-xs text-[#64748b]">{actor.origin}</span>
-                            <span className="text-xs px-1.5 py-0.5 bg-red-500/20 text-red-400 rounded-full">{actor.status}</span>
-                          </div>
-                        </div>
-                      </div>
+                  <div className="flex-1">
+                    <div className="flex items-center gap-2 flex-wrap mb-1">
+                      <span className={`text-xs px-2 py-0.5 rounded-full ${sev(incident.severity).bg} ${sev(incident.severity).text}`}>
+                        {incident.severity?.toUpperCase()}
+                      </span>
+                      <span className="text-xs text-purple-400/70">{incident.source}</span>
+                      <span className="text-xs text-[#334155]">{incident.published_date?.split('T')[0]}</span>
                     </div>
-                    
-                    <p className="text-[#94a3b8] text-xs line-clamp-2 mb-3">{actor.description}</p>
-                    
-                    <div className="flex flex-wrap gap-1 mb-3">
-                      {actor.techniques?.slice(0, 3).map((t: string, i: number) => (
-                        <span key={i} className="text-[10px] px-1.5 py-0.5 bg-[#1e293b] border border-[#334155] rounded-md text-[#64748b]">{t}</span>
-                      ))}
-                      {actor.techniques?.length > 3 && (
-                        <span className="text-[10px] px-1.5 py-0.5 text-[#3b82f6]">+{actor.techniques.length - 3}</span>
-                      )}
-                    </div>
-                    
-                    <div className="flex items-center justify-between text-xs text-[#475569] border-t border-[#1e3a5f] pt-2">
-                      <span>Target: {actor.targetIndustry?.join(', ') || 'Various'}</span>
-                      <span className="text-[#3b82f6] group-hover:text-[#60a5fa] transition-colors">View Profile →</span>
-                    </div>
+                    <h3 className="text-white font-medium">{incident.title}</h3>
+                    <p className="text-[#475569] text-sm line-clamp-2">{incident.description}</p>
                   </div>
-                ))}
-              </div>
-            </div>
-          )}
-          {/* Feeds Tab */}
-          {activeTab === 'feeds' && (
-            <div className="space-y-4">
-              <div className="flex flex-wrap gap-2">
-                <div className="relative flex-1 min-w-[200px]">
-                  <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-[#475569]" />
-                  <input value={feedFilters.search} onChange={e => setFeedFilters(f => ({ ...f, search: e.target.value }))}
-                    placeholder="Search feeds..."
-                    className="w-full pl-10 pr-4 py-2 bg-[#1e293b] border border-[#334155] rounded-xl text-white placeholder-[#475569] text-sm focus:outline-none focus:border-[#3b82f6]" />
                 </div>
-                <select value={feedFilters.category} onChange={e => setFeedFilters(f => ({ ...f, category: e.target.value }))}
-                  className="px-3 py-2 bg-[#1e293b] border border-[#334155] rounded-xl text-[#94a3b8] text-sm">
-                  <option value="">All Categories</option>
-                  <option value="news">📰 News</option>
-                  <option value="alerts">🚨 Alerts</option>
-                  <option value="intel">🕵️ Intel</option>
-                </select>
-                <label className="flex items-center gap-2 px-3 py-2 bg-[#1e293b] border border-[#334155] rounded-xl cursor-pointer text-sm text-[#94a3b8] hover:text-white">
-                  <input type="checkbox" checked={feedFilters.unreadOnly} onChange={e => setFeedFilters(f => ({ ...f, unreadOnly: e.target.checked }))} />
-                  Unread Only
-                </label>
               </div>
+            ))}
+          </div>
+        </div>
+      )}
 
-              <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3">
-                {feeds.slice((feedPage - 1) * PER_PAGE, feedPage * PER_PAGE).map(feed => (
-                  <div key={feed.id} onClick={() => router.push(`/threat-intel/feed-detail/${feed.id}`)}
-                    className="bg-[#0d1b2e] border border-[#1e3a5f] hover:border-[#3b82f6]/40 rounded-2xl p-4 cursor-pointer group transition-all">
-                    <div className="flex items-start justify-between gap-2 mb-2">
-                      <div className="flex items-center gap-2 flex-wrap">
-                        <span className="text-xs px-2 py-0.5 rounded-full bg-blue-500/10 text-blue-400 border border-blue-500/20">
-                          {feed.category === 'news' ? '📰' : feed.category === 'alerts' ? '🚨' : '🕵️'} {feed.category}
-                        </span>
-                        {!feed.is_read && <span className="w-2 h-2 bg-blue-400 rounded-full animate-pulse" />}
-                      </div>
-                      <ExternalLink className="w-3.5 h-3.5 text-[#334155] group-hover:text-[#3b82f6] transition-colors flex-shrink-0" />
+      {/* Feeds Tab - WITH PAGINATION */}
+      {activeTab === 'feeds' && (
+        <div className="space-y-4">
+          <div className="flex items-center justify-between">
+            <div className="text-xs text-[#475569]">
+              Showing {paginatedFeeds.length} of {feeds.length} RSS feeds from {feedSources.length} sources
+            </div>
+            <div className="flex items-center gap-2">
+              <select
+                value={feedLimit}
+                onChange={(e) => { setFeedLimit(Number(e.target.value)); setFeedPage(1); }}
+                className="px-2 py-1 bg-[#1e293b] border border-[#334155] rounded-lg text-xs text-[#94a3b8]"
+              >
+                <option value={25}>25 per page</option>
+                <option value={50}>50 per page</option>
+                <option value={100}>100 per page</option>
+                <option value={200}>200 per page</option>
+              </select>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            {paginatedFeeds.map(feed => (
+              <div
+                key={feed.id}
+                onClick={() => router.push(`/threat-intel/feed-detail/${feed.id}`)}
+                className="bg-[#0d1b2e] border border-[#1e3a5f] hover:border-[#3b82f6] rounded-xl p-4 cursor-pointer group transition-all"
+              >
+                <div className="flex items-start justify-between">
+                  <div className="flex-1 min-w-0">
+                    <div className="flex items-center gap-2 flex-wrap mb-2">
+                      <span className="text-xs px-2 py-0.5 rounded-full bg-blue-500/20 text-blue-500">
+                        {feed.category === 'news' ? '📰' : feed.category === 'alerts' ? '🚨' : '🕵️'} {feed.category}
+                      </span>
+                      <span className="text-xs text-[#64748b]">{feed.source}</span>
+                      {!feed.is_read && <span className="w-2 h-2 bg-blue-500 rounded-full animate-pulse" />}
                     </div>
-                    <h3 className="text-[#e2e8f0] font-semibold text-sm leading-snug mb-2 group-hover:text-white transition-colors line-clamp-2">
+                    <h3 className="text-white font-semibold text-sm mb-2 group-hover:text-[#3b82f6] transition-colors line-clamp-2">
                       {feed.title}
                     </h3>
-                    <div className="flex items-center gap-3 mt-3 text-[#334155] text-xs">
+                    {feed.summary && (
+                      <p className="text-[#94a3b8] text-xs line-clamp-2"
+                        dangerouslySetInnerHTML={{ __html: feed.summary.replace(/<[^>]*>/g, '') }}
+                      />
+                    )}
+                    <div className="flex items-center gap-3 mt-2 text-[#334155] text-xs">
                       <span className="flex items-center gap-1"><Clock className="w-3 h-3" />{feed.published_date?.split('T')[0]}</span>
-                      <span className="flex items-center gap-1">{srcIcon(feed.source)} {feed.source}</span>
                     </div>
                   </div>
-                ))}
+                  <ExternalLink className="w-4 h-4 text-[#334155] group-hover:text-[#3b82f6] flex-shrink-0 ml-2" />
+                </div>
               </div>
+            ))}
+          </div>
+
+          {/* Pagination Controls */}
+          {totalFeedPages > 1 && (
+            <div className="flex items-center justify-center gap-3 pt-4">
+              <button
+                onClick={() => setFeedPage(p => Math.max(1, p - 1))}
+                disabled={feedPage === 1}
+                className="px-3 py-1.5 bg-[#1e293b] border border-[#334155] rounded-lg text-[#64748b] hover:text-white disabled:opacity-40 transition-colors"
+              >
+                <ChevronLeft className="w-4 h-4" />
+              </button>
+              <span className="text-sm text-[#64748b]">
+                Page {feedPage} of {totalFeedPages}
+              </span>
+              <button
+                onClick={() => setFeedPage(p => Math.min(totalFeedPages, p + 1))}
+                disabled={feedPage === totalFeedPages}
+                className="px-3 py-1.5 bg-[#1e293b] border border-[#334155] rounded-lg text-[#64748b] hover:text-white disabled:opacity-40 transition-colors"
+              >
+                <ChevronRight className="w-4 h-4" />
+              </button>
             </div>
           )}
         </div>
-      </div>
-    </Layout>
+      )}
+
+      {/* Incidents Tab */}
+      {activeTab === 'incidents' && (
+        <div className="space-y-4">
+          <div className="flex flex-wrap gap-2 mb-4">
+            <div className="relative flex-1 min-w-[200px]">
+              <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-[#475569]" />
+              <input
+                value={filters.search}
+                onChange={e => setFilters(f => ({ ...f, search: e.target.value }))}
+                placeholder="Search incidents..."
+                className="w-full pl-10 pr-4 py-2 bg-[#1e293b] border border-[#334155] rounded-xl text-white placeholder-[#475569] text-sm focus:outline-none focus:border-[#3b82f6]"
+              />
+            </div>
+            <select
+              value={filters.severity}
+              onChange={e => setFilters(f => ({ ...f, severity: e.target.value }))}
+              className="px-3 py-2 bg-[#1e293b] border border-[#334155] rounded-xl text-sm text-[#94a3b8] focus:outline-none focus:border-[#3b82f6]"
+            >
+              <option value="">All Severities</option>
+              <option value="critical">🔴 Critical</option>
+              <option value="high">🟠 High</option>
+              <option value="medium">🟡 Medium</option>
+              <option value="low">🔵 Low</option>
+            </select>
+          </div>
+
+          <div className="space-y-2">
+            {incidents.map(incident => (
+              <div
+                key={incident.id}
+                onClick={() => router.push(`/threat-intel/incident/${incident.id}`)}
+                className="bg-[#0d1b2e] border border-[#1e3a5f] hover:border-[#3b82f6]/40 rounded-xl p-4 cursor-pointer transition-all group"
+              >
+                <div className="flex items-start gap-4">
+                  <div className="flex-1 min-w-0">
+                    <div className="flex items-center gap-2 flex-wrap mb-1">
+                      <span className={`text-xs px-2 py-0.5 rounded-full ${sev(incident.severity).bg} ${sev(incident.severity).text}`}>
+                        {incident.severity?.toUpperCase()}
+                      </span>
+                      <span className="text-xs text-[#475569]">{incident.source}</span>
+                      <span className="text-xs text-[#334155]">{incident.published_date?.split('T')[0]}</span>
+                    </div>
+                    <h3 className="text-white font-medium mb-1">{incident.title}</h3>
+                    <p className="text-[#475569] text-sm line-clamp-2">{incident.description}</p>
+                  </div>
+                  <ExternalLink className="w-4 h-4 text-[#334155] group-hover:text-[#3b82f6] flex-shrink-0 mt-1" />
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+    </div>
   );
 }

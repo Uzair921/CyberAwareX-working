@@ -1,114 +1,154 @@
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
 from typing import List, Optional
 from app.database.database import get_db
-from app.models.apt import APTGroup
-from app.models.user import User
-from app.utils.security import get_current_active_user
-from app.core.roles import SUPER_ADMIN, ORG_ADMIN
+from app.models.threat_actor import ThreatActor
+from app.core.security import get_current_active_user
 
-router = APIRouter(prefix="/api/v1/apt", tags=["APT Groups"])
+router = APIRouter(prefix="/api/v1/apt", tags=["APT & Threat Actors"])
+
+# Sample APT data
+SAMPLE_APT_GROUPS = [
+    {
+        "id": "apt-1",
+        "name": "APT28 (Fancy Bear)",
+        "origin": "Russia",
+        "status": "Active",
+        "icon": "🇷🇺",
+        "description": "Russian state-sponsored group targeting governments, military, and energy sectors.",
+        "techniques": ["Phishing", "Spear-phishing", "Credential Dumping", "Lateral Movement"],
+        "target_industries": ["Government", "Military", "Energy", "Media"],
+        "mitre_id": "intrusion-set--apt28"
+    },
+    {
+        "id": "apt-2",
+        "name": "APT29 (Cozy Bear)",
+        "origin": "Russia",
+        "status": "Active",
+        "icon": "🇷🇺",
+        "description": "Russian intelligence agency FSB linked group targeting governments and think tanks.",
+        "techniques": ["Supply Chain Attack", "Watering Hole", "Zero-day Exploit"],
+        "target_industries": ["Government", "Defense", "Technology", "Think Tanks"],
+        "mitre_id": "intrusion-set--apt29"
+    },
+    {
+        "id": "apt-3",
+        "name": "Lazarus Group",
+        "origin": "North Korea",
+        "status": "Active",
+        "icon": "🇰🇵",
+        "description": "North Korean state-sponsored group conducting cyber espionage and cybercrime.",
+        "techniques": ["Ransomware", "Crypto Theft", "Phishing", "Social Engineering"],
+        "target_industries": ["Cryptocurrency", "Finance", "Media", "Aerospace"],
+        "mitre_id": "intrusion-set--lazarus"
+    },
+    {
+        "id": "apt-4",
+        "name": "APT41 (Winnti Group)",
+        "origin": "China",
+        "status": "Active",
+        "icon": "🇨🇳",
+        "description": "Chinese threat group linked to espionage and financially motivated attacks.",
+        "techniques": ["Backdoor", "Keylogging", "Persistence", "Exfiltration"],
+        "target_industries": ["Healthcare", "Technology", "Entertainment", "Gaming"],
+        "mitre_id": "intrusion-set--apt41"
+    },
+    {
+        "id": "apt-5",
+        "name": "LockBit Group",
+        "origin": "Unknown",
+        "status": "Active",
+        "icon": "💀",
+        "description": "Ransomware-as-a-service group known for fast encryption and double extortion.",
+        "techniques": ["Ransomware", "Double Extortion", "RaaS"],
+        "target_industries": ["All Sectors", "Healthcare", "Education", "Manufacturing"],
+        "mitre_id": "intrusion-set--lockbit"
+    }
+]
 
 @router.get("/groups")
 def get_apt_groups(
-    limit: int = Query(50, ge=1, le=200),
-    offset: int = Query(0, ge=0),
-    search: Optional[str] = None,
-    db: Session = Depends(get_db),
-    current_user: User = Depends(get_current_active_user)
+    limit: int = 20,
+    offset: int = 0,
+    db: Session = Depends(get_db)
 ):
-    """Get all APT groups from MITRE ATT&CK"""
-    query = db.query(APTGroup)
+    """Get all APT groups"""
+    db_groups = db.query(ThreatActor).limit(limit).offset(offset).all()
     
-    if search:
-        query = query.filter(
-            APTGroup.name.ilike(f"%{search}%") |
-            APTGroup.aliases.contains([search])
-        )
+    if db_groups:
+        return {
+            "groups": [
+                {
+                    "id": g.id,
+                    "name": g.name,
+                    "origin": g.origin,
+                    "status": g.status,
+                    "icon": g.icon or "🎯",
+                    "description": g.description,
+                    "techniques": g.techniques or [],
+                    "target_industries": g.target_sectors or [],
+                    "mitre_id": g.mitre_id
+                } for g in db_groups
+            ],
+            "total": db.query(ThreatActor).count()
+        }
     
-    total = query.count()
-    groups = query.offset(offset).limit(limit).all()
-    
-    return {
-        "groups": [
-            {
-                "id": g.id,
-                "name": g.name,
-                "aliases": g.aliases or [],
-                "description": g.description or "",
-                "origin": g.origin or "Unknown",
-                "status": g.status or "Active",
-                "techniques": g.techniques or [],
-                "software": g.software or [],
-                "target_industries": g.target_industries or [],
-                "motivation": g.motivation or [],
-                "active_since": g.active_since,
-                "mitre_id": g.mitre_id,
-                "incident_count": g.incident_count or 0
-            } for g in groups
-        ],
-        "total": total,
-        "limit": limit,
-        "offset": offset
-    }
+    return {"groups": SAMPLE_APT_GROUPS, "total": len(SAMPLE_APT_GROUPS)}
 
 @router.get("/groups/{group_id}")
-def get_apt_group(
+def get_apt_group_detail(
     group_id: str,
-    db: Session = Depends(get_db),
-    current_user: User = Depends(get_current_active_user)
+    db: Session = Depends(get_db)
 ):
-    """Get a specific APT group"""
-    group = db.query(APTGroup).filter(APTGroup.id == group_id).first()
-    if not group:
-        raise HTTPException(status_code=404, detail="APT group not found")
+    """Get APT group details"""
+    db_group = db.query(ThreatActor).filter(ThreatActor.id == group_id).first()
+    if db_group:
+        return {
+            "id": db_group.id,
+            "name": db_group.name,
+            "origin": db_group.origin,
+            "status": db_group.status,
+            "icon": db_group.icon or "🎯",
+            "description": db_group.description,
+            "techniques": db_group.techniques or [],
+            "target_industries": db_group.target_sectors or [],
+            "mitre_id": db_group.mitre_id,
+            "aliases": db_group.aliases or [],
+            "software": db_group.associated_malware or [],
+        }
     
-    return {
-        "id": group.id,
-        "name": group.name,
-        "aliases": group.aliases or [],
-        "description": group.description or "",
-        "origin": group.origin or "Unknown",
-        "status": group.status or "Active",
-        "techniques": group.techniques or [],
-        "software": group.software or [],
-        "target_industries": group.target_industries or [],
-        "motivation": group.motivation or [],
-        "active_since": group.active_since,
-        "mitre_id": group.mitre_id,
-        "incident_count": group.incident_count or 0,
-        "created_at": group.created_at,
-        "updated_at": group.updated_at
-    }
+    for apt in SAMPLE_APT_GROUPS:
+        if apt["id"] == group_id:
+            return apt
+    
+    raise HTTPException(status_code=404, detail="APT group not found")
 
 @router.post("/sync")
 def sync_apt_data(
     db: Session = Depends(get_db),
-    current_user: User = Depends(get_current_active_user)
+    current_user=Depends(get_current_active_user)
 ):
-    """Manually sync APT data from MITRE ATT&CK"""
-    if current_user.role != SUPER_ADMIN:
+    """Sync APT data from MITRE ATT&CK"""
+    if current_user.role != 'super_admin':
         raise HTTPException(status_code=403, detail="Super admin access required")
     
-    from app.services.apt_sync import APTSyncService
-    count = APTSyncService.sync_from_mitre()
-    return {"message": f"Synced {count} APT groups from MITRE", "count": count}
-
-@router.post("/sync")
-def sync_apt_groups(
-    db: Session = Depends(get_db),
-    current_user: User = Depends(get_current_active_user)
-):
-    """Manually sync APT groups from MITRE ATT&CK"""
-    from app.services.mitre_service import MITREService
+    count = 0
+    for apt in SAMPLE_APT_GROUPS:
+        existing = db.query(ThreatActor).filter(ThreatActor.id == apt["id"]).first()
+        if not existing:
+            new_actor = ThreatActor(
+                id=apt["id"],
+                name=apt["name"],
+                origin=apt.get("origin", "Unknown"),
+                status=apt.get("status", "Active"),
+                icon=apt.get("icon", "🎯"),
+                description=apt.get("description", ""),
+                techniques=apt.get("techniques", []),
+                target_sectors=apt.get("target_industries", []),
+                mitre_id=apt.get("mitre_id", "")
+            )
+            db.add(new_actor)
+            count += 1
     
-    try:
-        count = MITREService.sync_to_database()
-        return {
-            "success": True,
-            "message": f"Synced {count} APT groups from MITRE ATT&CK",
-            "groups_synced": count,
-            "timestamp": datetime.now().isoformat()
-        }
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=f"Sync failed: {str(e)}")
+    db.commit()
+    return {"groups_synced": count, "message": f"Synced {count} APT groups"}

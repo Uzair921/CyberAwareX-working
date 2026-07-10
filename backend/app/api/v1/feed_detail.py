@@ -1,18 +1,11 @@
-"""
-Feed Detail API — backend/app/api/v1/feed_detail.py
-
-IMPORTANT: Register this router in main.py:
-    from app.api.v1.feed_detail import router as feed_detail_router
-    app.include_router(feed_detail_router)
-"""
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
+from sqlalchemy import or_
 from app.database.database import get_db
 from app.models.threat_intel import ThreatFeed, ThreatIncident
 from app.services.feed_analyzer import FeedAnalyzer
 
 router = APIRouter(prefix="/api/v1/feed-detail", tags=["Feed Detail"])
-
 
 def _feed_to_dict(f: ThreatFeed) -> dict:
     return {
@@ -26,31 +19,26 @@ def _feed_to_dict(f: ThreatFeed) -> dict:
         "is_read": f.is_read,
     }
 
-
 def _get_feed_or_404(feed_id: str, db: Session) -> ThreatFeed:
     feed = db.query(ThreatFeed).filter(ThreatFeed.id == feed_id).first()
     if not feed:
         raise HTTPException(status_code=404, detail="Feed not found")
     return feed
 
-
 def _analyze(feed: ThreatFeed) -> dict:
     if feed.link:
-        result = FeedAnalyzer.analyze_feed_content(feed.link)
-        return result
+        return FeedAnalyzer.analyze_feed_content(feed.link)
     return {"success": False, "error": "No URL", "analysis": {}}
 
-
-# ── Main detail endpoint ──────────────────────────────────
+# ============================================
+# MAIN DETAIL
+# ============================================
 @router.get("/{feed_id}")
 def get_feed_detail(feed_id: str, db: Session = Depends(get_db)):
     feed = _get_feed_or_404(feed_id, db)
-
-    # Mark as read
     if not feed.is_read:
         feed.is_read = True
         db.commit()
-
     result = _analyze(feed)
     return {
         "feed": _feed_to_dict(feed),
@@ -59,14 +47,14 @@ def get_feed_detail(feed_id: str, db: Session = Depends(get_db)):
         "error": result.get("error"),
     }
 
-
-# ── Plain-English summary ─────────────────────────────────
+# ============================================
+# SUMMARY
+# ============================================
 @router.get("/{feed_id}/summary")
 def get_feed_summary(feed_id: str, db: Session = Depends(get_db)):
     feed = _get_feed_or_404(feed_id, db)
     result = _analyze(feed)
     analysis = result.get("analysis", {})
-
     return {
         "title": feed.title,
         "what_happened": analysis.get("summary", feed.summary or "No summary available"),
@@ -86,14 +74,14 @@ def get_feed_summary(feed_id: str, db: Session = Depends(get_db)):
         ),
     }
 
-
-# ── Technical details ─────────────────────────────────────
+# ============================================
+# TECHNICAL
+# ============================================
 @router.get("/{feed_id}/technical")
 def get_feed_technical(feed_id: str, db: Session = Depends(get_db)):
     feed = _get_feed_or_404(feed_id, db)
     result = _analyze(feed)
     analysis = result.get("analysis", {})
-
     return {
         "title": feed.title,
         "attack_patterns": analysis.get("attack_patterns", []),
@@ -107,8 +95,9 @@ def get_feed_technical(feed_id: str, db: Session = Depends(get_db)):
         "word_count": analysis.get("word_count", 0),
     }
 
-
-# ── Correlations ──────────────────────────────────────────
+# ============================================
+# CORRELATIONS
+# ============================================
 @router.get("/{feed_id}/correlate")
 def get_feed_correlations(feed_id: str, db: Session = Depends(get_db)):
     feed = _get_feed_or_404(feed_id, db)
@@ -116,15 +105,12 @@ def get_feed_correlations(feed_id: str, db: Session = Depends(get_db)):
     analysis = result.get("analysis", {})
     iocs = analysis.get("iocs", {})
 
-    # Related feeds: same source (simple correlation)
+    # Related feeds
     related_feeds = []
-    same_src = (
-        db.query(ThreatFeed)
-        .filter(ThreatFeed.source == feed.source, ThreatFeed.id != feed.id)
-        .order_by(ThreatFeed.published_date.desc())
-        .limit(6)
-        .all()
-    )
+    same_src = db.query(ThreatFeed).filter(
+        ThreatFeed.source == feed.source, 
+        ThreatFeed.id != feed.id
+    ).order_by(ThreatFeed.published_date.desc()).limit(6).all()
     for f in same_src:
         related_feeds.append({
             "id": f.id,
@@ -134,14 +120,13 @@ def get_feed_correlations(feed_id: str, db: Session = Depends(get_db)):
             "source": f.source,
         })
 
-    # Related incidents: keyword match on CVEs or attack type
+    # Related incidents
     related_incidents = []
     primary_type = (analysis.get("attack_type") or {}).get("primary", "")
     cves = iocs.get("cves", [])
     if primary_type or cves:
         q = db.query(ThreatIncident)
         if cves:
-            from sqlalchemy import or_
             q = q.filter(or_(*[ThreatIncident.title.ilike(f"%{cve}%") for cve in cves[:3]]))
         elif primary_type:
             q = q.filter(ThreatIncident.title.ilike(f"%{primary_type.lower()}%"))

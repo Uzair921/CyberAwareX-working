@@ -13,6 +13,7 @@ from app.api.v1 import threat_intel
 from app.api.v1 import threat_intel_enhanced
 from app.api.v1 import feed_detail
 from app.api.v1 import apt
+from app.api.v1 import geo  # <--- ADD THIS LINE
 from app.api.v1 import features
 from app.api.v1 import invitations
 from app.api.v1 import assets
@@ -52,6 +53,7 @@ app.include_router(threat_intel.router)
 app.include_router(threat_intel_enhanced.router)
 app.include_router(feed_detail.router)
 app.include_router(apt.router)
+app.include_router(geo.router)  # <--- This is already there
 app.include_router(features.router)
 app.include_router(invitations.router)
 app.include_router(assets.router)

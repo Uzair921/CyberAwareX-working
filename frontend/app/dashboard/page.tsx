@@ -5,7 +5,7 @@ import Layout from '@/components/Layout';
 import { useAuth } from '@/lib/auth-context';
 import { api } from '@/lib/api';
 import { isSuperAdmin, isOrgAdmin } from '@/lib/permissions';
-import { Building2, Users, Mail, TrendingUp, Shield, Activity, Target, BarChart3 } from 'lucide-react';
+import { Building2, Users, TrendingUp, Shield, Activity, Target } from 'lucide-react';
 
 export default function DashboardPage() {
   const { user } = useAuth();

@@ -1,27 +1,29 @@
-import type { Metadata } from 'next'
-import './globals.css'
-import 'react-quill/dist/quill.snow.css'
-import { Toaster } from 'react-hot-toast'
-import { AuthProvider } from '@/lib/auth-context'
+import type { Metadata } from 'next';
+import { Inter } from 'next/font/google';
+import './globals.css';
+import { AuthProvider } from '@/lib/auth-context';
+import { Toaster } from 'react-hot-toast';
+
+const inter = Inter({ subsets: ['latin'] });
 
 export const metadata: Metadata = {
-  title: 'CyberAwareX - Enterprise Security',
-  description: 'Enterprise Security Platform',
-}
+  title: 'CyberAwareX - Enterprise Security Platform',
+  description: 'Advanced Security Awareness & Threat Intelligence Platform',
+};
 
 export default function RootLayout({
   children,
 }: {
-  children: React.ReactNode
+  children: React.ReactNode;
 }) {
   return (
-    <html lang="en">
-      <body>
+    <html lang="en" className="dark">
+      <body className={inter.className}>
         <AuthProvider>
-          {children}
           <Toaster position="top-right" />
+          {children}
         </AuthProvider>
       </body>
     </html>
-  )
+  );
 }

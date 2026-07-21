@@ -1,0 +1,244 @@
+'use client';
+
+import { useState } from 'react';
+import { Search, Filter, Download, ExternalLink, Fingerprint, AlertTriangle, ChevronLeft, ChevronRight } from 'lucide-react';
+
+export default function IOCTable({ incidents }: any) {
+  const [search, setSearch] = useState('');
+  const [filterType, setFilterType] = useState('');
+  const [filterSource, setFilterSource] = useState('');
+  const [currentPage, setCurrentPage] = useState(1);
+  const [rowsPerPage, setRowsPerPage] = useState(25);
+
+  // Extract IOCs from incidents
+  const iocs: any[] = [];
+  const ipPattern = /\b(?:[0-9]{1,3}\.){3}[0-9]{1,3}\b/g;
+  const domainPattern = /\b(?:[a-zA-Z0-9-]+\.)+[a-zA-Z]{2,}\b/g;
+  const urlPattern = /https?:\/\/[^\s<>"{}|\\^`\[\]]+/g;
+  const hashPattern = /\b[a-fA-F0-9]{32,64}\b/g;
+
+  incidents.forEach((inc: any) => {
+    const text = (inc.description || '') + ' ' + (inc.indicators || []).join(' ');
+    
+    const ips = text.match(ipPattern) || [];
+    ips.forEach((ip: string) => {
+      if (!ip.startsWith('0.') && !ip.startsWith('127.') && !ip.startsWith('255.')) {
+        iocs.push({
+          id: `ip-${ip}`,
+          indicator: ip,
+          type: 'IPv4',
+          source: inc.source || 'Unknown',
+          risk: inc.severity === 'critical' ? 95 : inc.severity === 'high' ? 80 : inc.severity === 'medium' ? 60 : 30,
+          country: extractCountry(text),
+          cc: extractCountryCode(text),
+          firstSeen: inc.published_date || 'Unknown',
+          lastSeen: inc.published_date || 'Unknown',
+          status: inc.severity === 'critical' || inc.severity === 'high' ? 'Active' : 'Monitoring'
+        });
+      }
+    });
+  });
+
+  function extractCountry(text: string): string {
+    const countryMap: Record<string, string> = {
+      'US': 'United States',
+      'RU': 'Russia',
+      'CN': 'China',
+      'IN': 'India',
+      'GB': 'United Kingdom',
+      'DE': 'Germany',
+      'FR': 'France',
+      'JP': 'Japan',
+      'KR': 'South Korea',
+      'BR': 'Brazil'
+    };
+    for (const [code, name] of Object.entries(countryMap)) {
+      if (text.includes(code) || text.includes(name)) return name;
+    }
+    return 'Unknown';
+  }
+
+  function extractCountryCode(text: string): string {
+    const countryMap: Record<string, string> = {
+      'United States': 'US',
+      'Russia': 'RU',
+      'China': 'CN',
+      'India': 'IN',
+      'United Kingdom': 'GB',
+      'Germany': 'DE',
+      'France': 'FR',
+      'Japan': 'JP',
+      'South Korea': 'KR',
+      'Brazil': 'BR'
+    };
+    for (const [name, code] of Object.entries(countryMap)) {
+      if (text.includes(name)) return code;
+    }
+    return '??';
+  }
+
+  const filteredIocs = iocs.filter((ioc: any) => {
+    const matchSearch = ioc.indicator.toLowerCase().includes(search.toLowerCase()) ||
+                        ioc.source.toLowerCase().includes(search.toLowerCase());
+    const matchType = !filterType || ioc.type === filterType;
+    const matchSource = !filterSource || ioc.source === filterSource;
+    return matchSearch && matchType && matchSource;
+  });
+
+  const sources = [...new Set(iocs.map((i: any) => i.source))];
+  const types = [...new Set(iocs.map((i: any) => i.type))];
+
+  const totalPages = Math.ceil(filteredIocs.length / rowsPerPage);
+  const paginatedIocs = filteredIocs.slice((currentPage - 1) * rowsPerPage, currentPage * rowsPerPage);
+
+  const getRiskBar = (risk: number) => {
+    if (risk >= 85) return 'bg-[#EF4444]';
+    if (risk >= 70) return 'bg-[#F97316]';
+    if (risk >= 40) return 'bg-[#EAB308]';
+    return 'bg-[#22C55E]';
+  };
+
+  const getStatusPill = (status: string) => {
+    const map: Record<string, string> = {
+      Active: 'text-[#EF4444] border-[#EF4444]/30 bg-[#EF4444]/10',
+      Monitoring: 'text-[#EAB308] border-[#EAB308]/30 bg-[#EAB308]/10',
+      Contained: 'text-[#38BDF8] border-[#38BDF8]/30 bg-[#38BDF8]/10',
+      Dismissed: 'text-[#94A3B8] border-[#1F2937] bg-[#111827]',
+    };
+    return map[status] || map.Dismissed;
+  };
+
+  return (
+    <div className="bg-[#111827] border border-[#1F2937] rounded-lg">
+      <div className="flex flex-wrap items-center justify-between gap-3 p-3 border-b border-[#1F2937]">
+        <div className="flex items-center gap-2">
+          <Fingerprint className="w-4 h-4 text-[#2563EB]" />
+          <h3 className="text-sm font-semibold">IOC Intelligence</h3>
+          <span className="text-[10px] text-[#94A3B8]">{iocs.length} indicators</span>
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="relative">
+            <Search className="h-3 w-3 absolute left-2 top-1/2 -translate-y-1/2 text-[#64748B]" />
+            <input
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Search indicators…"
+              className="h-7 pl-6 pr-2 w-44 rounded-md bg-[#0F172A] border border-[#1F2937] text-[11px] text-[#E5E7EB] placeholder:text-[#64748B] focus:outline-none focus:border-[#2563EB]/60"
+            />
+          </div>
+          <select
+            value={filterType}
+            onChange={(e) => setFilterType(e.target.value)}
+            className="h-7 px-2 rounded-md bg-[#0F172A] border border-[#1F2937] text-[11px] text-[#E5E7EB] focus:outline-none focus:border-[#2563EB]/60"
+          >
+            <option value="">All Types</option>
+            {types.map((t: string) => <option key={t} value={t}>{t}</option>)}
+          </select>
+          <select
+            value={filterSource}
+            onChange={(e) => setFilterSource(e.target.value)}
+            className="h-7 px-2 rounded-md bg-[#0F172A] border border-[#1F2937] text-[11px] text-[#E5E7EB] focus:outline-none focus:border-[#2563EB]/60"
+          >
+            <option value="">All Sources</option>
+            {sources.slice(0, 10).map((s: string) => <option key={s} value={s}>{s}</option>)}
+          </select>
+          <button className="h-7 px-2 rounded-md border border-[#1F2937] text-[11px] text-[#94A3B8] hover:text-[#E5E7EB] flex items-center gap-1 transition-colors">
+            <Download className="h-3 w-3" /> Export
+          </button>
+        </div>
+      </div>
+
+      <div className="overflow-x-auto">
+        <table className="w-full text-xs">
+          <thead>
+            <tr className="text-[10px] uppercase tracking-wider text-[#94A3B8] bg-[#0F172A]/60 border-b border-[#1F2937]">
+              {['Indicator', 'Type', 'Source', 'Risk', 'Country', 'First Seen', 'Last Seen', 'Status', ''].map((h: string) => (
+                <th key={h} className="text-left font-medium px-3 py-2 whitespace-nowrap">{h}</th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {paginatedIocs.map((r: any) => (
+              <tr key={r.id} className="border-b border-[#1F2937] last:border-b-0 hover:bg-[#0F172A]/50 transition-colors">
+                <td className="px-3 py-2.5">
+                  <div className="font-mono text-[11px] truncate max-w-[260px] text-[#E5E7EB]">{r.indicator}</div>
+                </td>
+                <td className="px-3 py-2.5">
+                  <span className="text-[10px] font-mono px-1.5 py-0.5 rounded border border-[#1F2937] bg-[#0F172A] text-[#94A3B8]">
+                    {r.type}
+                  </span>
+                </td>
+                <td className="px-3 py-2.5 text-[#94A3B8]">{r.source}</td>
+                <td className="px-3 py-2.5">
+                  <div className="flex items-center gap-2 w-28">
+                    <div className="flex-1 h-1.5 bg-[#1F2937] rounded overflow-hidden">
+                      <div className={`h-full ${getRiskBar(r.risk)}`} style={{ width: `${r.risk}%` }} />
+                    </div>
+                    <span className="text-[10px] font-mono tabular-nums font-medium text-[#E5E7EB]">{r.risk}</span>
+                  </div>
+                </td>
+                <td className="px-3 py-2.5 text-[#94A3B8]">
+                  <span className="font-mono text-[10px] mr-1.5">{r.cc}</span>
+                  {r.country}
+                </td>
+                <td className="px-3 py-2.5 font-mono text-[10px] text-[#64748B]">{r.firstSeen}</td>
+                <td className="px-3 py-2.5 font-mono text-[10px] text-[#64748B]">{r.lastSeen}</td>
+                <td className="px-3 py-2.5">
+                  <span className={`inline-flex items-center gap-1 text-[10px] font-medium px-1.5 py-0.5 rounded border ${getStatusPill(r.status)}`}>
+                    <span className="h-1 w-1 rounded-full bg-current" />
+                    {r.status}
+                  </span>
+                </td>
+                <td className="px-3 py-2.5 text-right">
+                  <button className="text-[#94A3B8] hover:text-[#E5E7EB] text-[10px] flex items-center gap-1 transition-colors">
+                    Investigate <ExternalLink className="h-3 w-3" />
+                  </button>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+
+      {filteredIocs.length === 0 && (
+        <div className="py-8 text-center text-[#94A3B8]">
+          <AlertTriangle className="w-8 h-8 mx-auto mb-2 text-[#94A3B8]/50" />
+          <p>No indicators found</p>
+        </div>
+      )}
+
+      <div className="h-9 px-3 border-t border-[#1F2937] flex items-center justify-between text-[10px] text-[#94A3B8]">
+        <div className="flex items-center gap-2">
+          <span>Rows per page:</span>
+          <select
+            value={rowsPerPage}
+            onChange={(e) => { setRowsPerPage(Number(e.target.value)); setCurrentPage(1); }}
+            className="bg-[#0F172A] border border-[#1F2937] rounded px-1 py-0.5 text-[10px] text-[#E5E7EB]"
+          >
+            <option value={25}>25</option>
+            <option value={50}>50</option>
+            <option value={100}>100</option>
+          </select>
+          <span>1-{Math.min(rowsPerPage, filteredIocs.length)} of {filteredIocs.length}</span>
+        </div>
+        <div className="flex items-center gap-1">
+          <button
+            onClick={() => setCurrentPage(p => Math.max(1, p - 1))}
+            disabled={currentPage === 1}
+            className="h-6 px-2 rounded border border-[#1F2937] hover:bg-[#1F2937] disabled:opacity-40 transition-colors"
+          >
+            <ChevronLeft className="w-3.5 h-3.5" />
+          </button>
+          <span className="px-2">Page {currentPage} of {totalPages || 1}</span>
+          <button
+            onClick={() => setCurrentPage(p => Math.min(totalPages, p + 1))}
+            disabled={currentPage === totalPages || totalPages === 0}
+            className="h-6 px-2 rounded border border-[#1F2937] hover:bg-[#1F2937] disabled:opacity-40 transition-colors"
+          >
+            <ChevronRight className="w-3.5 h-3.5" />
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}

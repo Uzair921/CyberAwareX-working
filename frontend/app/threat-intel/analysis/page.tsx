@@ -1,3 +1,4 @@
+// frontend/app/threat-intel/analysis/page.tsx
 'use client';
 
 import { useState } from 'react';
@@ -9,7 +10,7 @@ import {
   Cloud, Wifi, Lock, Key, File, Folder, Image,
   Video, Music, Archive, Code, FileJson, FileSpreadsheet,
   FileWord, FilePdf, FileImage, Film, Headphones,
-  Clock, ArrowLeft, Link
+  Clock, ArrowLeft, Link, Check
 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { useRouter } from 'next/navigation';
@@ -26,10 +27,12 @@ interface AnalysisResult {
     abuseipdb?: any;
     ipinfo?: any;
     urlscan?: any;
+    greynoise?: any;
   };
   summary: string;
   tags: string[];
   recommendations: string[];
+  timestamp: string;
 }
 
 export default function IOCAnalysisPage() {
@@ -62,7 +65,6 @@ export default function IOCAnalysisPage() {
       // Auto-detect type if URL
       if (value.startsWith('http://') || value.startsWith('https://')) {
         iocType = 'url';
-        // Extract domain from URL for lookup
         try {
           const url = new URL(value);
           iocValue = url.hostname;
@@ -71,48 +73,36 @@ export default function IOCAnalysisPage() {
         }
       }
 
-      // For file upload, send to backend (simplified for now)
-      if (file) {
-        // In production, upload file to backend
-        toast.info('File upload will be available in production');
-      }
-
-      // Get analysis from multiple sources based on type
       let results: any = {};
       
       if (iocType === 'ip' || iocType === 'url') {
-        // Try IP lookup
         try {
           const ipRes = await api.get(`/api/v1/threat-intel/osint/ip/${encodeURIComponent(iocValue)}`);
           results = { ...results, ...ipRes.data };
         } catch (e) {
-          // If IP fails, try domain
           try {
             const domainRes = await api.get(`/api/v1/threat-intel/osint/domain/${encodeURIComponent(iocValue)}`);
             results = { ...results, ...domainRes.data };
           } catch (e2) {
-            // If both fail, use mock data for demo
-            results = {
-              ip: iocValue,
-              threat_score: 45,
-              verdict: 'suspicious',
-              abuseipdb: { abuse_score: 45, country: 'Unknown', isp: 'Unknown' },
-              virustotal: { malicious: 2, suspicious: 1, harmless: 5 }
-            };
+            // Try IPInfo fallback
+            try {
+              const ipinfoRes = await api.get(`/api/v1/threat-intel/osint/ip/${encodeURIComponent(iocValue)}`);
+              results = { ...results, ...ipinfoRes.data };
+            } catch (e3) {
+              toast.error('No data found for this IOC');
+              setLoading(false);
+              return;
+            }
           }
         }
       } else {
-        // Domain or hash
         try {
           const domainRes = await api.get(`/api/v1/threat-intel/osint/domain/${encodeURIComponent(iocValue)}`);
           results = { ...results, ...domainRes.data };
         } catch (e) {
-          // Use mock data
-          results = {
-            domain: iocValue,
-            verdict: 'clean',
-            virustotal: { malicious: 0, suspicious: 0, harmless: 10 }
-          };
+          toast.error('No data found for this IOC');
+          setLoading(false);
+          return;
         }
       }
 
@@ -127,10 +117,12 @@ export default function IOCAnalysisPage() {
           ipinfo: results.ipinfo,
           virustotal: results.virustotal,
           urlscan: results.urlscan,
+          greynoise: results.greynoise,
         },
         summary: '',
         tags: [],
-        recommendations: []
+        recommendations: [],
+        timestamp: new Date().toISOString()
       };
 
       // Calculate score if not provided
@@ -141,6 +133,9 @@ export default function IOCAnalysisPage() {
         }
         if (result.sources.virustotal?.malicious) {
           score += result.sources.virustotal.malicious * 10;
+        }
+        if (result.sources.greynoise?.classification === 'malicious') {
+          score += 30;
         }
         result.score = Math.min(score, 100);
         result.verdict = result.score >= 70 ? 'malicious' : result.score >= 30 ? 'suspicious' : 'clean';
@@ -157,6 +152,9 @@ export default function IOCAnalysisPage() {
       if (result.sources.ipinfo) {
         parts.push(`Location: ${result.sources.ipinfo.city || ''} ${result.sources.ipinfo.country || ''}`);
       }
+      if (result.sources.greynoise) {
+        parts.push(`GreyNoise: ${result.sources.greynoise.classification || 'unknown'}`);
+      }
       result.summary = parts.join(' • ') || 'No threat intelligence data available';
 
       // Generate tags
@@ -164,6 +162,7 @@ export default function IOCAnalysisPage() {
       if (result.sources.abuseipdb?.abuse_score > 50) result.tags.push('Suspicious IP');
       if (result.sources.abuseipdb?.abuse_score > 80) result.tags.push('Malicious IP');
       if (result.sources.virustotal?.suspicious > 2) result.tags.push('Suspicious');
+      if (result.sources.greynoise?.classification === 'malicious') result.tags.push('⚠️ GreyNoise Malicious');
       if (result.verdict === 'malicious') result.tags.push('⚠️ Blocked');
       if (result.verdict === 'suspicious') result.tags.push('🔍 Monitor');
 
@@ -221,7 +220,10 @@ export default function IOCAnalysisPage() {
   return (
     <div className="max-w-[1400px] mx-auto p-6 space-y-6">
       {/* Back Button */}
-      <button onClick={() => router.push('/threat-intel')} className="flex items-center gap-2 text-[#64748b] hover:text-white transition-colors">
+      <button 
+        onClick={() => router.push('/threat-intel')} 
+        className="flex items-center gap-2 text-muted-foreground hover:text-foreground transition-colors"
+      >
         <ArrowLeft className="w-4 h-4" /> Back to Dashboard
       </button>
 
@@ -231,18 +233,18 @@ export default function IOCAnalysisPage() {
           <Search className="w-6 h-6 text-purple-400" />
         </div>
         <div>
-          <h1 className="text-2xl font-bold text-white">IOC Analysis & Lookup</h1>
-          <p className="text-[#64748b] text-sm">Analyze IPs, Domains, Hashes, URLs and files against multiple threat intelligence sources</p>
+          <h1 className="text-2xl font-bold text-foreground">IOC Analysis & Lookup</h1>
+          <p className="text-muted-foreground text-sm">Analyze IPs, Domains, Hashes, URLs and files against multiple threat intelligence sources</p>
         </div>
       </div>
 
       {/* Search Input */}
-      <div className="bg-[#0d1b2e] border border-[#1e3a5f] rounded-2xl p-6">
+      <div className="bg-panel border border-border rounded-2xl p-6">
         <div className="flex flex-col md:flex-row gap-4">
           <select
             value={inputType}
             onChange={(e) => setInputType(e.target.value as IOCType)}
-            className="px-4 py-2.5 bg-[#1e293b] border border-[#334155] rounded-xl text-[#94a3b8] text-sm focus:outline-none focus:border-[#3b82f6]"
+            className="px-4 py-2.5 bg-muted border border-border rounded-xl text-muted-foreground text-sm focus:outline-none focus:border-primary"
           >
             <option value="ip">🌐 IP Address</option>
             <option value="domain">🏷️ Domain</option>
@@ -255,14 +257,14 @@ export default function IOCAnalysisPage() {
             value={inputValue}
             onChange={(e) => setInputValue(e.target.value)}
             placeholder={`Enter ${inputType} to analyze... (e.g. https://example.com)`}
-            className="flex-1 px-4 py-2.5 bg-[#1e293b] border border-[#334155] rounded-xl text-white placeholder-[#475569] text-sm focus:outline-none focus:border-[#3b82f6]"
+            className="flex-1 px-4 py-2.5 bg-muted border border-border rounded-xl text-foreground placeholder:text-muted-foreground text-sm focus:outline-none focus:border-primary"
             onKeyDown={(e) => e.key === 'Enter' && analyzeIOC()}
           />
 
           <button
             onClick={analyzeIOC}
             disabled={loading}
-            className="px-6 py-2.5 bg-[#3b82f6] hover:bg-[#2563eb] text-white rounded-xl font-medium transition-all disabled:opacity-50 flex items-center gap-2"
+            className="px-6 py-2.5 bg-primary hover:bg-primary/90 text-primary-foreground rounded-xl font-medium transition-all disabled:opacity-50 flex items-center gap-2"
           >
             {loading ? <Loader2 className="w-4 h-4 animate-spin" /> : <Search className="w-4 h-4" />}
             {loading ? 'Analyzing...' : 'Analyze'}
@@ -271,9 +273,9 @@ export default function IOCAnalysisPage() {
 
         {/* File Upload */}
         <div className="mt-4 flex items-center gap-4">
-          <label className="flex items-center gap-2 px-4 py-2.5 bg-[#1e293b] border border-[#334155] rounded-xl cursor-pointer hover:border-[#3b82f6] transition-all">
-            <Upload className="w-4 h-4 text-[#64748b]" />
-            <span className="text-sm text-[#94a3b8]">Upload File</span>
+          <label className="flex items-center gap-2 px-4 py-2.5 bg-muted border border-border rounded-xl cursor-pointer hover:border-primary transition-all">
+            <Upload className="w-4 h-4 text-muted-foreground" />
+            <span className="text-sm text-muted-foreground">Upload File</span>
             <input
               type="file"
               className="hidden"
@@ -282,10 +284,10 @@ export default function IOCAnalysisPage() {
             />
           </label>
           {file && (
-            <div className="flex items-center gap-2 px-3 py-2 bg-[#1e293b] border border-green-500/20 rounded-lg">
+            <div className="flex items-center gap-2 px-3 py-2 bg-muted border border-green-500/20 rounded-lg">
               <File className="w-4 h-4 text-green-400" />
-              <span className="text-sm text-[#94a3b8]">{file.name}</span>
-              <button onClick={() => setFile(null)} className="text-[#64748b] hover:text-red-400">
+              <span className="text-sm text-muted-foreground">{file.name}</span>
+              <button onClick={() => setFile(null)} className="text-muted-foreground hover:text-red-400 transition-colors">
                 <X className="w-4 h-4" />
               </button>
             </div>
@@ -304,13 +306,16 @@ export default function IOCAnalysisPage() {
                   {getVerdictIcon(result.verdict)}
                 </div>
                 <div>
-                  <div className="flex items-center gap-3">
-                    <h2 className="text-xl font-bold text-white truncate max-w-md">{result.ioc}</h2>
+                  <div className="flex items-center gap-3 flex-wrap">
+                    <h2 className="text-xl font-bold text-foreground font-mono truncate max-w-md">{result.ioc}</h2>
                     <span className={`text-xs px-3 py-1 rounded-full ${getVerdictColor(result.verdict)}`}>
                       {result.verdict.toUpperCase()}
                     </span>
-                    <span className="text-xs px-2 py-1 bg-[#1e293b] rounded-full text-[#64748b]">
+                    <span className="text-xs px-2 py-1 bg-muted rounded-full text-muted-foreground">
                       {result.type}
+                    </span>
+                    <span className="text-xs px-2 py-1 bg-muted rounded-full text-muted-foreground">
+                      Score: {result.score}/100
                     </span>
                   </div>
                   <p className="text-sm opacity-75 mt-1">{result.summary}</p>
@@ -333,71 +338,105 @@ export default function IOCAnalysisPage() {
           {/* Source Results Grid */}
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
             {result.sources.abuseipdb && (
-              <div className="bg-[#0d1b2e] border border-[#1e3a5f] rounded-xl p-4">
+              <div className="bg-panel border border-border rounded-xl p-4">
                 <div className="flex items-center gap-2 mb-3">
                   <Globe className="w-4 h-4 text-red-400" />
-                  <h4 className="text-white font-semibold text-sm">AbuseIPDB</h4>
+                  <h4 className="text-foreground font-semibold text-sm">AbuseIPDB</h4>
                 </div>
                 <div className="space-y-2">
                   <div className="flex justify-between">
-                    <span className="text-[#64748b] text-sm">Abuse Score</span>
-                    <span className="text-white font-bold">{result.sources.abuseipdb.abuse_score || 0}%</span>
+                    <span className="text-muted-foreground text-sm">Abuse Score</span>
+                    <span className="text-foreground font-bold">{result.sources.abuseipdb.abuse_score || 0}%</span>
                   </div>
                   <div className="flex justify-between">
-                    <span className="text-[#64748b] text-sm">Country</span>
-                    <span className="text-white">{result.sources.abuseipdb.country || 'Unknown'}</span>
+                    <span className="text-muted-foreground text-sm">Country</span>
+                    <span className="text-foreground">{result.sources.abuseipdb.country || 'Unknown'}</span>
                   </div>
                   <div className="flex justify-between">
-                    <span className="text-[#64748b] text-sm">ISP</span>
-                    <span className="text-white text-sm truncate max-w-[120px]">{result.sources.abuseipdb.isp || 'Unknown'}</span>
+                    <span className="text-muted-foreground text-sm">ISP</span>
+                    <span className="text-foreground text-sm truncate max-w-[120px]">{result.sources.abuseipdb.isp || 'Unknown'}</span>
+                  </div>
+                  <div className="flex justify-between">
+                    <span className="text-muted-foreground text-sm">Total Reports</span>
+                    <span className="text-foreground">{result.sources.abuseipdb.total_reports || 0}</span>
                   </div>
                 </div>
               </div>
             )}
 
             {result.sources.virustotal && (
-              <div className="bg-[#0d1b2e] border border-[#1e3a5f] rounded-xl p-4">
+              <div className="bg-panel border border-border rounded-xl p-4">
                 <div className="flex items-center gap-2 mb-3">
                   <Shield className="w-4 h-4 text-green-400" />
-                  <h4 className="text-white font-semibold text-sm">VirusTotal</h4>
+                  <h4 className="text-foreground font-semibold text-sm">VirusTotal</h4>
                 </div>
                 <div className="grid grid-cols-3 gap-2 text-center">
                   <div>
                     <div className="text-red-400 font-bold">{result.sources.virustotal.malicious || 0}</div>
-                    <div className="text-xs text-[#64748b]">Malicious</div>
+                    <div className="text-xs text-muted-foreground">Malicious</div>
                   </div>
                   <div>
                     <div className="text-yellow-400 font-bold">{result.sources.virustotal.suspicious || 0}</div>
-                    <div className="text-xs text-[#64748b]">Suspicious</div>
+                    <div className="text-xs text-muted-foreground">Suspicious</div>
                   </div>
                   <div>
                     <div className="text-green-400 font-bold">{result.sources.virustotal.harmless || 0}</div>
-                    <div className="text-xs text-[#64748b]">Clean</div>
+                    <div className="text-xs text-muted-foreground">Clean</div>
                   </div>
                 </div>
                 {result.sources.virustotal.registrar && (
-                  <div className="mt-2 text-xs text-[#64748b]">Registrar: {result.sources.virustotal.registrar}</div>
+                  <div className="mt-2 text-xs text-muted-foreground">Registrar: {result.sources.virustotal.registrar}</div>
                 )}
               </div>
             )}
 
             {result.sources.ipinfo && (
-              <div className="bg-[#0d1b2e] border border-[#1e3a5f] rounded-xl p-4">
+              <div className="bg-panel border border-border rounded-xl p-4">
                 <div className="flex items-center gap-2 mb-3">
                   <Server className="w-4 h-4 text-blue-400" />
-                  <h4 className="text-white font-semibold text-sm">IPInfo</h4>
+                  <h4 className="text-foreground font-semibold text-sm">IPInfo</h4>
                 </div>
                 <div className="space-y-2">
                   <div className="flex justify-between">
-                    <span className="text-[#64748b] text-sm">Location</span>
-                    <span className="text-white text-sm truncate max-w-[120px]">
+                    <span className="text-muted-foreground text-sm">Location</span>
+                    <span className="text-foreground text-sm truncate max-w-[120px]">
                       {result.sources.ipinfo.city || ''} {result.sources.ipinfo.country || ''}
                     </span>
                   </div>
                   <div className="flex justify-between">
-                    <span className="text-[#64748b] text-sm">Organization</span>
-                    <span className="text-white text-sm truncate max-w-[120px]">{result.sources.ipinfo.org || 'Unknown'}</span>
+                    <span className="text-muted-foreground text-sm">Organization</span>
+                    <span className="text-foreground text-sm truncate max-w-[120px]">{result.sources.ipinfo.org || 'Unknown'}</span>
                   </div>
+                </div>
+              </div>
+            )}
+
+            {result.sources.greynoise && (
+              <div className="bg-panel border border-border rounded-xl p-4">
+                <div className="flex items-center gap-2 mb-3">
+                  <Wifi className="w-4 h-4 text-gray-400" />
+                  <h4 className="text-foreground font-semibold text-sm">GreyNoise</h4>
+                </div>
+                <div className="space-y-2">
+                  <div className="flex justify-between">
+                    <span className="text-muted-foreground text-sm">Classification</span>
+                    <span className={`text-foreground font-bold ${
+                      result.sources.greynoise.classification === 'malicious' ? 'text-red-400' :
+                      result.sources.greynoise.classification === 'suspicious' ? 'text-yellow-400' : 'text-green-400'
+                    }`}>
+                      {result.sources.greynoise.classification || 'Unknown'}
+                    </span>
+                  </div>
+                  <div className="flex justify-between">
+                    <span className="text-muted-foreground text-sm">Noise</span>
+                    <span className="text-foreground">{result.sources.greynoise.noise ? 'Yes' : 'No'}</span>
+                  </div>
+                  {result.sources.greynoise.name && (
+                    <div className="flex justify-between">
+                      <span className="text-muted-foreground text-sm">Name</span>
+                      <span className="text-foreground text-sm truncate max-w-[120px]">{result.sources.greynoise.name}</span>
+                    </div>
+                  )}
                 </div>
               </div>
             )}
@@ -405,14 +444,14 @@ export default function IOCAnalysisPage() {
 
           {/* Recommendations */}
           {result.recommendations.length > 0 && (
-            <div className="bg-[#0d1b2e] border border-[#1e3a5f] rounded-2xl p-5">
-              <h4 className="text-white font-semibold mb-3 flex items-center gap-2">
+            <div className="bg-panel border border-border rounded-2xl p-5">
+              <h4 className="text-foreground font-semibold mb-3 flex items-center gap-2">
                 <Shield className="w-4 h-4 text-blue-400" />
                 Recommendations
               </h4>
               <ul className="space-y-2">
                 {result.recommendations.map((rec, i) => (
-                  <li key={i} className="flex items-start gap-3 text-[#94a3b8] text-sm">
+                  <li key={i} className="flex items-start gap-3 text-muted-foreground text-sm">
                     <span className="w-5 h-5 rounded-full bg-blue-500/20 text-blue-400 text-xs flex items-center justify-center flex-shrink-0 mt-0.5">{i + 1}</span>
                     {rec}
                   </li>
@@ -425,22 +464,22 @@ export default function IOCAnalysisPage() {
 
       {/* History */}
       {analysisHistory.length > 0 && (
-        <div className="bg-[#0d1b2e] border border-[#1e3a5f] rounded-2xl p-5">
-          <h4 className="text-white font-semibold mb-3 flex items-center gap-2">
-            <Clock className="w-4 h-4 text-[#64748b]" />
+        <div className="bg-panel border border-border rounded-2xl p-5">
+          <h4 className="text-foreground font-semibold mb-3 flex items-center gap-2">
+            <Clock className="w-4 h-4 text-muted-foreground" />
             Recent Analysis
           </h4>
           <div className="space-y-2">
             {analysisHistory.slice(0, 5).map((item, i) => (
-              <div key={i} className="flex items-center justify-between p-3 bg-[#1e293b] rounded-xl">
+              <div key={i} className="flex items-center justify-between p-3 bg-surface-2 rounded-xl hover:bg-surface-2/70 transition-colors">
                 <div className="flex items-center gap-3">
                   <span className={`px-2 py-0.5 rounded-full text-xs ${getVerdictColor(item.verdict)}`}>
                     {item.verdict}
                   </span>
-                  <span className="text-white font-mono text-sm truncate max-w-[200px]">{item.ioc}</span>
-                  <span className="text-xs text-[#64748b]">{item.type}</span>
+                  <span className="text-foreground font-mono text-sm truncate max-w-[200px]">{item.ioc}</span>
+                  <span className="text-xs text-muted-foreground">{item.type}</span>
                 </div>
-                <span className="text-xs text-[#64748b]">Score: {item.score}</span>
+                <span className="text-xs text-muted-foreground">Score: {item.score}</span>
               </div>
             ))}
           </div>

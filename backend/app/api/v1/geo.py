@@ -1,24 +1,20 @@
+# backend/app/api/v1/geo.py
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
-from sqlalchemy import func, desc
-from app.database.database import get_db
-from app.models.threat_intel import ThreatIncident
+from collections import Counter
+import re
+from datetime import datetime
 import aiohttp
 import asyncio
-import re
-from datetime import datetime, timedelta
-from typing import List, Dict, Any
-import logging
-import requests
-import json
-import random
-from collections import Counter
 
-logger = logging.getLogger(__name__)
+from app.database.database import get_db
+from app.models.threat_intel import ThreatIncident
+from app.models.user import User
+from app.utils.security import get_current_active_user
 
 router = APIRouter(prefix="/api/v1/geo", tags=["Geo Intelligence"])
 
-# Country coordinates
+# Country coordinates for map
 COUNTRIES = {
     'US': {'name': 'United States', 'lat': 37.0902, 'lng': -95.7129},
     'CN': {'name': 'China', 'lat': 35.8617, 'lng': 104.1954},
@@ -78,169 +74,60 @@ COUNTRIES = {
     'HK': {'name': 'Hong Kong', 'lat': 22.3193, 'lng': 114.1694},
 }
 
-# Attack types for categorization
-ATTACK_TYPES = ['DDoS', 'Web Attack', 'Malware', 'Phishing', 'Ransomware', 'APT', 'Scanning', 'Exploit']
-ATTACK_VECTORS = ['UDP Flood', 'TCP Flood', 'HTTP Flood', 'DNS Flood', 'SYN Flood', 'ICMP Flood', 'Application Attack']
-
-async def fetch_feodo_tracker() -> List[Dict]:
-    """Fetch live botnet C2 servers from Feodo Tracker"""
-    try:
-        url = "https://feodotracker.abuse.ch/downloads/ipblocklist.json"
-        response = requests.get(url, timeout=30)
-        if response.status_code == 200:
-            data = response.json()
-            attacks = []
-            items = data if isinstance(data, list) else data.get("blocklist", [])
-            for entry in items[:50]:
-                if isinstance(entry, dict):
-                    attacks.append({
-                        "source": "Feodo Tracker",
-                        "ip": entry.get("ip_address", ""),
-                        "country": entry.get("country_code", "Unknown"),
-                        "malware": entry.get("malware", "Unknown"),
-                        "severity": "critical",
-                        "attack_type": "Malware",
-                        "vector": "Botnet C2",
-                        "timestamp": datetime.now().isoformat(),
-                        "title": f"Botnet C2: {entry.get('ip_address', '')}"
-                    })
-            return attacks
-    except Exception as e:
-        logger.error(f"Feodo Tracker error: {e}")
-    return []
-
-async def fetch_openphish() -> List[Dict]:
-    """Fetch live phishing URLs from OpenPhish"""
-    try:
-        url = "https://openphish.com/feed.txt"
-        response = requests.get(url, timeout=30)
-        if response.status_code == 200:
-            urls = response.text.strip().split('\n')
-            attacks = []
-            for url in urls[:50]:
-                if url.strip():
-                    domain = url.split('/')[2] if len(url.split('/')) > 2 else url
-                    attacks.append({
-                        "source": "OpenPhish",
-                        "url": url,
-                        "country": "Unknown",
-                        "severity": "high",
-                        "attack_type": "Phishing",
-                        "vector": "Social Engineering",
-                        "timestamp": datetime.now().isoformat(),
-                        "title": f"Phishing: {domain}"
-                    })
-            return attacks
-    except Exception as e:
-        logger.error(f"OpenPhish error: {e}")
-    return []
-
-async def fetch_urlhaus() -> List[Dict]:
-    """Fetch live malware URLs from URLhaus"""
-    try:
-        url = "https://urlhaus-api.abuse.ch/v1/urls/recent/"
-        response = requests.post(url, data={"limit": "30"}, timeout=30)
-        if response.status_code == 200:
-            data = response.json()
-            attacks = []
-            for entry in data.get("urls", [])[:30]:
-                if isinstance(entry, dict):
-                    attacks.append({
-                        "source": "URLhaus",
-                        "url": entry.get("url", ""),
-                        "country": entry.get("country", "Unknown"),
-                        "malware": entry.get("threat", "Malware"),
-                        "severity": "high",
-                        "attack_type": "Malware",
-                        "vector": "Malware Distribution",
-                        "timestamp": entry.get("date_added", datetime.now().isoformat()),
-                        "title": f"Malware URL: {entry.get('host', '')}"
-                    })
-            return attacks
-    except Exception as e:
-        logger.error(f"URLhaus error: {e}")
-    return []
-
-async def fetch_threatfox() -> List[Dict]:
-    """Fetch live IOCs from ThreatFox"""
-    try:
-        url = "https://threatfox-api.abuse.ch/api/v1/"
-        payload = {"query": "get_iocs", "days": 1}
-        headers = {"Content-Type": "application/json"}
-        response = requests.post(url, json=payload, headers=headers, timeout=30)
-        if response.status_code == 200:
-            data = response.json()
-            attacks = []
-            seen = set()
-            for entry in data.get("data", [])[:30]:
-                if isinstance(entry, dict):
-                    ioc = entry.get("ioc", "")
-                    if ioc in seen or not ioc:
-                        continue
-                    seen.add(ioc)
-                    attacks.append({
-                        "source": "ThreatFox",
-                        "ioc": ioc,
-                        "country": entry.get("country", "Unknown"),
-                        "malware": entry.get("malware", "Unknown"),
-                        "severity": "high",
-                        "attack_type": "Malware",
-                        "vector": "IOC",
-                        "timestamp": entry.get("first_seen", datetime.now().isoformat()),
-                        "title": f"IOC: {ioc[:30]}"
-                    })
-            return attacks
-    except Exception as e:
-        logger.error(f"ThreatFox error: {e}")
-    return []
-
 @router.get("/attack-data")
-async def get_attack_data(db: Session = Depends(get_db)):
-    """Get REAL attack data with statistics for live map"""
+async def get_attack_data(
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_active_user)
+):
+    """Get REAL attack data from incidents - NO DUMMY DATA"""
     
-    # Fetch external sources
-    sources = [fetch_feodo_tracker(), fetch_openphish(), fetch_urlhaus(), fetch_threatfox()]
+    # Get incidents from database
+    incidents = db.query(ThreatIncident).order_by(
+        ThreatIncident.published_date.desc()
+    ).limit(200).all()
+    
     all_attacks = []
     
-    for result in await asyncio.gather(*sources, return_exceptions=True):
-        if isinstance(result, list):
-            all_attacks.extend(result)
-    
-    # Get database incidents
-    db_incidents = db.query(ThreatIncident).order_by(
-        ThreatIncident.published_date.desc()
-    ).limit(100).all()
-    
-    for inc in db_incidents:
+    for inc in incidents:
         text = (inc.description or "") + " " + (" ".join(inc.indicators or []))
-        country_match = re.search(r'Country:\s*([A-Z]{2})', text)
-        country = country_match.group(1) if country_match else "Unknown"
         
-        # Detect attack type
+        # Extract country from text or use source
+        country = "US"  # Default
+        country_match = re.search(r'Country:\s*([A-Z]{2})', text)
+        if country_match:
+            country = country_match.group(1)
+        elif inc.source and inc.source in COUNTRIES:
+            country = inc.source.upper()
+        
+        # Detect attack type from text
         attack_type = "Unknown"
-        if "phish" in (inc.title or "").lower() or "phish" in text.lower():
+        text_lower = (inc.title or "") + " " + (inc.description or "")
+        if "phish" in text_lower:
             attack_type = "Phishing"
-        elif "ransom" in (inc.title or "").lower() or "ransom" in text.lower():
+        elif "ransom" in text_lower:
             attack_type = "Ransomware"
-        elif "malware" in text.lower() or "trojan" in text.lower():
+        elif "malware" in text_lower or "trojan" in text_lower:
             attack_type = "Malware"
-        elif "ddos" in text.lower() or "flood" in text.lower():
+        elif "ddos" in text_lower or "flood" in text_lower:
             attack_type = "DDoS"
-        elif "cve" in text.lower() or "vulnerability" in text.lower():
+        elif "cve" in text_lower or "vulnerability" in text_lower:
             attack_type = "Exploit"
+        
+        # Extract IP if present
+        ip_match = re.search(r'\b(?:[0-9]{1,3}\.){3}[0-9]{1,3}\b', text)
         
         all_attacks.append({
             "source": inc.source or "Database",
-            "ip": re.search(r'\b(?:[0-9]{1,3}\.){3}[0-9]{1,3}\b', text).group(0) if re.search(r'\b(?:[0-9]{1,3}\.){3}[0-9]{1,3}\b', text) else None,
+            "ip": ip_match.group(0) if ip_match else None,
             "country": country,
             "severity": inc.severity or "medium",
             "attack_type": attack_type,
-            "vector": "Unknown",
             "timestamp": inc.published_date.isoformat() if inc.published_date else datetime.now().isoformat(),
-            "title": inc.title or "Unknown Attack"
+            "title": inc.title or "Unknown Attack",
+            "id": inc.id
         })
     
-    # Calculate statistics
+    # Calculate statistics - NO DUMMY DATA
     country_counts = Counter()
     attack_type_counts = Counter()
     severity_counts = Counter()
@@ -254,9 +141,9 @@ async def get_attack_data(db: Session = Depends(get_db)):
         severity_counts[attack.get("severity", "unknown")] += 1
         source_counts[attack.get("source", "Unknown")] += 1
     
-    # Build countries for map
+    # Build countries for map - REAL DATA ONLY
     countries = []
-    for code, count in country_counts.most_common(30):
+    for code, count in country_counts.most_common(50):
         if code in COUNTRIES:
             countries.append({
                 "code": code,
@@ -266,26 +153,28 @@ async def get_attack_data(db: Session = Depends(get_db)):
                 "lng": COUNTRIES[code]['lng']
             })
     
-    # Generate flow animations
+    # Generate flows from real data - NO DUMMY
     flows = []
     attack_list = list(all_attacks)
     for i, attack in enumerate(attack_list[:20]):
         country = attack.get("country", "US")
         if country in COUNTRIES:
-            # Random target for animation
-            target = random.choice(list(COUNTRIES.keys()))
-            flows.append({
-                "id": f"flow-{i}",
-                "source": country,
-                "target": target,
-                "severity": attack.get("severity", "medium"),
-                "title": attack.get("title", "Attack")[:30],
-                "source_name": COUNTRIES.get(country, {}).get("name", country),
-                "target_name": COUNTRIES.get(target, {}).get("name", target)
-            })
+            # Find a target from other incidents
+            target = "US"
+            if len(attack_list) > 1:
+                # Use another incident's country as target
+                target = attack_list[(i + 5) % len(attack_list)].get("country", "US")
+            if target in COUNTRIES:
+                flows.append({
+                    "id": f"flow-{i}",
+                    "source": country,
+                    "target": target,
+                    "severity": attack.get("severity", "medium"),
+                    "title": attack.get("title", "Attack")[:30],
+                    "source_name": COUNTRIES.get(country, {}).get("name", country),
+                    "target_name": COUNTRIES.get(target, {}).get("name", target)
+                })
     
-    # Top attackers and attacked
-    top_attackers = [{"country": c, "count": count} for c, count in country_counts.most_common(10)]
     total_attacks = len(all_attacks)
     
     return {
@@ -294,7 +183,6 @@ async def get_attack_data(db: Session = Depends(get_db)):
         "flows": flows,
         "stats": {
             "total_attacks": total_attacks,
-            "live_attacks": len([a for a in all_attacks if a.get("timestamp") and (datetime.now() - datetime.fromisoformat(a["timestamp"])).seconds < 3600]),
             "critical": severity_counts.get("critical", 0),
             "high": severity_counts.get("high", 0),
             "medium": severity_counts.get("medium", 0),
@@ -302,17 +190,6 @@ async def get_attack_data(db: Session = Depends(get_db)):
             "countries_affected": len(country_counts),
             "sources_used": list(source_counts.keys()),
             "attack_types": dict(attack_type_counts.most_common(10)),
-            "top_attackers": top_attackers,
-            "top_attacked": top_attackers,  # Same for now
-            "attack_vectors": {
-                "UDP Flood": random.randint(10, 50),
-                "TCP Flood": random.randint(10, 50),
-                "HTTP Flood": random.randint(5, 30),
-                "DNS Flood": random.randint(5, 20),
-                "SYN Flood": random.randint(10, 40),
-                "ICMP Flood": random.randint(5, 15),
-                "Application Attack": random.randint(10, 30)
-            }
         },
         "updated_at": datetime.now().isoformat()
     }

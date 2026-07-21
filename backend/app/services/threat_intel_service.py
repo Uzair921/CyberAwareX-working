@@ -1,70 +1,20 @@
+# backend/app/services/threat_intel_service.py
 import asyncio
 import aiohttp
 import feedparser
 import re
-import json
-import ssl
 from datetime import datetime, timedelta
-from typing import List, Dict, Optional
+from typing import List, Dict
 from email.utils import parsedate_to_datetime
 from sqlalchemy.orm import Session
-from tenacity import retry, stop_after_attempt, wait_exponential
 
-from app.models.threat_intel import ThreatIncident, ThreatFeed
 from app.core.config import settings
+from app.models.threat_intel import ThreatIncident, ThreatFeed
 
-# ============================================
-# LOGGING
-# ============================================
-import logging
-logger = logging.getLogger(__name__)
-
-# ============================================
-# SSL CONTEXT
-# ============================================
-PROBLEMATIC_FEEDS = [
-    "https://feeds.feedburner.com/TheHackersNews",
-    "https://isc.sans.edu/rssfeed_full.xml",
-]
-
-def _make_ssl_context(allow_permissive: bool = False) -> ssl.SSLContext:
-    if allow_permissive:
-        ctx = ssl.create_default_context()
-        ctx.check_hostname = False
-        ctx.verify_mode = ssl.CERT_NONE
-        return ctx
-    return ssl.create_default_context()
-
-def _safe_connector(permissive: bool = False) -> aiohttp.TCPConnector:
-    return aiohttp.TCPConnector(ssl=_make_ssl_context(permissive))
-
-# ============================================
-# RATE LIMITER
-# ============================================
-class RateLimiter:
-    def __init__(self, max_concurrent: int = 5, per_second: Optional[int] = None):
-        self.semaphore = asyncio.Semaphore(max_concurrent)
-        self.per_second = per_second
-        self._last_request_time = datetime.now() - timedelta(seconds=1)
-    
-    async def __aenter__(self):
-        await self.semaphore.acquire()
-        if self.per_second:
-            elapsed = (datetime.now() - self._last_request_time).total_seconds()
-            if elapsed < 1.0 / self.per_second:
-                wait_time = (1.0 / self.per_second) - elapsed
-                await asyncio.sleep(wait_time)
-            self._last_request_time = datetime.now()
-        return self
-    
-    async def __aexit__(self, *args):
-        self.semaphore.release()
-
-# ============================================
-# THREAT INTEL SERVICE
-# ============================================
 class ThreatIntelService:
+    """Fetch REAL threat data from live sources - NO DUMMY DATA"""
     
+    # Working RSS feeds only
     RSS_FEEDS = {
         "The Hacker News": "https://feeds.feedburner.com/TheHackersNews",
         "Krebs on Security": "https://krebsonsecurity.com/feed/",
@@ -73,344 +23,283 @@ class ThreatIntelService:
         "BleepingComputer": "https://www.bleepingcomputer.com/feed/",
         "Threatpost": "https://threatpost.com/feed/",
         "Cybersecurity News": "https://cybersecuritynews.com/feed/",
-        "Infosecurity Mag": "https://www.infosecurity-magazine.com/rss/news/",
-        "Security Boulevard": "https://securityboulevard.com/feed/",
-        "Help Net Security": "https://www.helpnetsecurity.com/feed/",
-        "CyberScoop": "https://www.cyberscoop.com/feed/",
         "CISA Alerts": "https://www.cisa.gov/cybersecurity-advisories/all.xml",
         "SANS ISC": "https://isc.sans.edu/rssfeed_full.xml",
-        "US-CERT": "https://www.cisa.gov/uscert/ncas/all.xml",
-        "NCSC UK": "https://www.ncsc.gov.uk/api/1/services/v1/report-rss-feed.xml",
-        "Australian CERT": "https://www.cyber.gov.au/about-us/view-all-content/alerts-and-advisories/rss.xml",
-        "Exploit-DB": "http://www.exploit-db.com/rss.xml",
-        "Packet Storm": "https://rss.packetstormsecurity.com/files/",
-        "Unit 42 Palo Alto": "https://unit42.paloaltonetworks.com/feed/",
+        "Unit 42": "https://unit42.paloaltonetworks.com/feed/",
         "Talos Intelligence": "https://blog.talosintelligence.com/rss/",
-        "Google Project Zero": "https://googleprojectzero.blogspot.com/feeds/posts/default",
-        "CrowdStrike Blog": "https://www.crowdstrike.com/blog/feed/",
+        "CrowdStrike": "https://www.crowdstrike.com/blog/feed/",
         "Recorded Future": "https://www.recordedfuture.com/feed",
-        "MalwareBytes Labs": "https://www.malwarebytes.com/blog/feed/",
-        "Full Disclosure": "https://seclists.org/fulldisclosure/atom.xml",
-        "Any.run Blog": "https://any.run/blog/feed.xml",
+        "MalwareBytes": "https://www.malwarebytes.com/blog/feed/",
     }
-
-    GREYNOISE_API = "https://api.greynoise.io/v2/experimental/gnql"
-    THREATFOX_API = "https://threatfox-api.abuse.ch/api/v1/"
-    BAZAAR_API = "https://mb-api.abuse.ch/api/v1/"
-    URLHAUS_API = "https://urlhaus-api.abuse.ch/v1/"
-    FEODO_API = "https://feodotracker.abuse.ch/downloads/ipblocklist.json"
-    SSLBL_API = "https://sslbl.abuse.ch/blacklist/sslipbl.json"
-    RANSOMWATCH_API = "https://ransomwatch.telemetry.ltd/v2/posts"
-    RANSOMLOOK_API = "https://www.ransomlook.io/api/recent"
-    OPENPHISH_URL = "https://openphish.com/feed.txt"
-
-    @staticmethod
-    def parse_date(date_string):
-        if not date_string:
-            return datetime.now()
-        try:
-            return datetime.fromisoformat(date_string.replace('Z', '+00:00'))
-        except:
-            pass
-        try:
-            return parsedate_to_datetime(date_string)
-        except:
-            pass
-        return datetime.now()
-
-    @staticmethod
-    def sanitize_text(text: str, max_length: int = 1000) -> str:
-        if not text:
-            return ""
-        import html
-        text = html.escape(text[:max_length])
-        return ''.join(ch for ch in text if ord(ch) >= 32 or ch in '\n\r\t')
-
-    @staticmethod
-    @retry(stop=stop_after_attempt(3), wait=wait_exponential(multiplier=1, min=1, max=10))
-    async def _fetch_json(session, url, method="GET", headers=None, data=None, json_data=None, timeout=30):
-        timeout_obj = aiohttp.ClientTimeout(total=timeout)
-        async with RateLimiter(max_concurrent=3, per_second=2):
-            async with session.request(
-                method=method, url=url, headers=headers, data=data, json=json_data, timeout=timeout_obj
-            ) as response:
-                if response.status != 200:
-                    response.raise_for_status()
-                return await response.json()
-
-    # ============================================
-    # FETCH FUNCTIONS (simplified for this fix)
-    # ============================================
     
     @staticmethod
     async def fetch_rss_feeds() -> List[Dict]:
+        """Fetch REAL RSS feeds - NO DUMMY DATA"""
         articles = []
-        try:
-            logger.info(f"📡 Fetching {len(ThreatIntelService.RSS_FEEDS)} RSS feeds...")
-            async with aiohttp.ClientSession() as session:
-                for name, url in ThreatIntelService.RSS_FEEDS.items():
-                    try:
-                        if url in PROBLEMATIC_FEEDS:
-                            connector = _safe_connector(True)
-                            async with aiohttp.ClientSession(connector=connector) as perm_session:
-                                async with RateLimiter(max_concurrent=2, per_second=1):
-                                    async with perm_session.get(url, timeout=aiohttp.ClientTimeout(total=15)) as response:
-                                        if response.status == 200:
-                                            text = await response.text()
-                                            feed = feedparser.parse(text)
-                                            for entry in feed.entries[:8]:
-                                                articles.append({
-                                                    "title": ThreatIntelService.sanitize_text(entry.get("title", ""), 200),
-                                                    "summary": ThreatIntelService.sanitize_text(entry.get("summary", ""), 500),
-                                                    "link": entry.get("link", ""),
-                                                    "published": entry.get("published", datetime.now().isoformat()),
-                                                    "source": name,
-                                                    "category": "news",
-                                                })
-                        else:
-                            async with RateLimiter(max_concurrent=2, per_second=1):
-                                async with session.get(url, timeout=aiohttp.ClientTimeout(total=15)) as response:
-                                    if response.status == 200:
-                                        text = await response.text()
-                                        feed = feedparser.parse(text)
-                                        for entry in feed.entries[:8]:
-                                            articles.append({
-                                                "title": ThreatIntelService.sanitize_text(entry.get("title", ""), 200),
-                                                "summary": ThreatIntelService.sanitize_text(entry.get("summary", ""), 500),
-                                                "link": entry.get("link", ""),
-                                                "published": entry.get("published", datetime.now().isoformat()),
-                                                "source": name,
-                                                "category": "news",
-                                            })
-                    except Exception as e:
-                        logger.warning(f"RSS feed {name} failed: {e}")
-            logger.info(f"✅ RSS feeds: {len(articles)} articles fetched")
-        except Exception as e:
-            logger.error(f"❌ RSS feeds fetch failed: {e}")
+        async with aiohttp.ClientSession() as session:
+            for name, url in ThreatIntelService.RSS_FEEDS.items():
+                try:
+                    async with session.get(url, timeout=15) as response:
+                        if response.status == 200:
+                            text = await response.text()
+                            feed = feedparser.parse(text)
+                            for entry in feed.entries[:8]:
+                                articles.append({
+                                    "title": entry.get("title", ""),
+                                    "summary": entry.get("summary", "")[:500],
+                                    "link": entry.get("link", ""),
+                                    "published": entry.get("published", datetime.now().isoformat()),
+                                    "source": name,
+                                    "category": "news",
+                                })
+                except Exception as e:
+                    print(f"❌ RSS feed {name} failed: {e}")
         return articles
-
+    
+    @staticmethod
+    async def fetch_nvd_data() -> List[Dict]:
+        """Fetch REAL CVEs from NVD - NO DUMMY DATA"""
+        try:
+            url = "https://services.nvd.nist.gov/rest/json/cves/2.0?resultsPerPage=50"
+            async with aiohttp.ClientSession() as session:
+                async with session.get(url, timeout=30) as response:
+                    if response.status == 200:
+                        data = await response.json()
+                        results = []
+                        for vuln in data.get("vulnerabilities", []):
+                            cve = vuln.get("cve", {})
+                            metrics = cve.get("metrics", {})
+                            cvss_v3 = metrics.get("cvssMetricV31", [{}])[0].get("cvssData", {})
+                            results.append({
+                                "title": f"CVE-{cve.get('id', '')}",
+                                "description": cve.get("descriptions", [{}])[0].get("value", "")[:1000],
+                                "severity": cvss_v3.get("baseSeverity", "medium").lower(),
+                                "source": "NVD",
+                                "source_url": f"https://nvd.nist.gov/vuln/detail/{cve.get('id')}",
+                                "published": cve.get("published"),
+                                "indicators": [f"CVSS: {cvss_v3.get('baseScore', 0)}"],
+                                "category": "vulnerability",
+                            })
+                        return results
+        except Exception as e:
+            print(f"❌ NVD fetch failed: {e}")
+        return []
+    
+    @staticmethod
+    async def fetch_abuseipdb_data() -> List[Dict]:
+        """Fetch REAL malicious IPs from AbuseIPDB - NO DUMMY DATA"""
+        if not settings.ABUSEIPDB_API_KEY:
+            return []
+        try:
+            headers = {"Key": settings.ABUSEIPDB_API_KEY, "Accept": "application/json"}
+            url = "https://api.abuseipdb.com/api/v2/blacklist"
+            async with aiohttp.ClientSession() as session:
+                async with session.get(url, headers=headers, timeout=30) as response:
+                    if response.status == 200:
+                        data = await response.json()
+                        results = []
+                        for ip in data.get("data", [])[:20]:
+                            score = ip.get("abuseConfidenceScore", 0)
+                            results.append({
+                                "title": f"Malicious IP: {ip.get('ipAddress')}",
+                                "description": f"Abuse score: {score}% - Reported for malicious activities",
+                                "severity": "high" if score > 80 else "medium",
+                                "source": "AbuseIPDB",
+                                "published": datetime.now().isoformat(),
+                                "indicators": [f"IP: {ip.get('ipAddress')}", f"Score: {score}%"],
+                                "category": "threat_intel",
+                            })
+                        return results
+        except Exception as e:
+            print(f"❌ AbuseIPDB fetch failed: {e}")
+        return []
+    
+    @staticmethod
+    async def fetch_feodo_tracker() -> List[Dict]:
+        """Fetch REAL botnet C2 servers from Feodo Tracker - NO DUMMY DATA"""
+        try:
+            url = "https://feodotracker.abuse.ch/downloads/ipblocklist.json"
+            async with aiohttp.ClientSession() as session:
+                async with session.get(url, timeout=30) as response:
+                    if response.status == 200:
+                        data = await response.json()
+                        results = []
+                        items = data if isinstance(data, list) else data.get("blocklist", [])
+                        for entry in items[:30]:
+                            if isinstance(entry, dict):
+                                results.append({
+                                    "title": f"Botnet C2: {entry.get('ip_address', '')}",
+                                    "description": f"Malware: {entry.get('malware', 'Unknown')}",
+                                    "severity": "critical",
+                                    "source": "Feodo Tracker",
+                                    "published": datetime.now().isoformat(),
+                                    "indicators": [
+                                        f"IP: {entry.get('ip_address', '')}",
+                                        f"Malware: {entry.get('malware', 'Unknown')}"
+                                    ],
+                                    "category": "malware",
+                                })
+                        return results
+        except Exception as e:
+            print(f"❌ Feodo Tracker fetch failed: {e}")
+        return []
+    
+    @staticmethod
+    async def fetch_openphish() -> List[Dict]:
+        """Fetch REAL phishing URLs from OpenPhish - NO DUMMY DATA"""
+        try:
+            url = "https://openphish.com/feed.txt"
+            async with aiohttp.ClientSession() as session:
+                async with session.get(url, timeout=30) as response:
+                    if response.status == 200:
+                        text = await response.text()
+                        urls = text.strip().split('\n')
+                        results = []
+                        for url in urls[:30]:
+                            if url.strip():
+                                domain = url.split('/')[2] if len(url.split('/')) > 2 else url
+                                results.append({
+                                    "title": f"Phishing URL: {domain}",
+                                    "description": f"Malicious URL detected: {url[:200]}",
+                                    "severity": "high",
+                                    "source": "OpenPhish",
+                                    "published": datetime.now().isoformat(),
+                                    "indicators": [f"URL: {url}"],
+                                    "category": "phishing",
+                                })
+                        return results
+        except Exception as e:
+            print(f"❌ OpenPhish fetch failed: {e}")
+        return []
+    
+    @staticmethod
+    async def fetch_urlhaus() -> List[Dict]:
+        """Fetch REAL malware URLs from URLhaus - NO DUMMY DATA"""
+        try:
+            url = "https://urlhaus-api.abuse.ch/v1/urls/recent/"
+            async with aiohttp.ClientSession() as session:
+                async with session.post(url, data={"limit": "30"}, timeout=30) as response:
+                    if response.status == 200:
+                        data = await response.json()
+                        results = []
+                        for entry in data.get("urls", [])[:30]:
+                            if isinstance(entry, dict):
+                                results.append({
+                                    "title": f"Malware URL: {entry.get('host', '')}",
+                                    "description": f"Threat: {entry.get('threat', 'Malware')}",
+                                    "severity": "high",
+                                    "source": "URLhaus",
+                                    "published": entry.get("date_added", datetime.now().isoformat()),
+                                    "indicators": [f"URL: {entry.get('url', '')}"],
+                                    "category": "malware",
+                                })
+                        return results
+        except Exception as e:
+            print(f"❌ URLhaus fetch failed: {e}")
+        return []
+    
+    @staticmethod
+    async def fetch_threatfox() -> List[Dict]:
+        """Fetch REAL IOCs from ThreatFox - NO DUMMY DATA"""
+        try:
+            url = "https://threatfox-api.abuse.ch/api/v1/"
+            payload = {"query": "get_iocs", "days": 1}
+            headers = {"Content-Type": "application/json"}
+            async with aiohttp.ClientSession() as session:
+                async with session.post(url, json=payload, headers=headers, timeout=30) as response:
+                    if response.status == 200:
+                        data = await response.json()
+                        results = []
+                        seen = set()
+                        for entry in data.get("data", [])[:30]:
+                            ioc = entry.get("ioc", "")
+                            if ioc in seen or not ioc:
+                                continue
+                            seen.add(ioc)
+                            results.append({
+                                "title": f"IOC: {ioc[:30]}",
+                                "description": f"Malware: {entry.get('malware', 'Unknown')}",
+                                "severity": "high",
+                                "source": "ThreatFox",
+                                "published": entry.get("first_seen", datetime.now().isoformat()),
+                                "indicators": [f"IOC: {ioc}"],
+                                "category": "threat_intel",
+                            })
+                        return results
+        except Exception as e:
+            print(f"❌ ThreatFox fetch failed: {e}")
+        return []
+    
     @staticmethod
     async def fetch_all_threat_data(db: Session) -> Dict:
-        logger.info("🚀 Starting threat data fetch from sources...")
+        """Fetch ALL real data from all working sources - NO DUMMY DATA"""
         start_time = datetime.now()
-
-        existing_feed_links = {link[0] for link in db.query(ThreatFeed.link).all()}
-        new_feeds_batch = []
-
+        new_count = {"incidents": 0, "feeds": 0}
+        
+        # Fetch from all sources
+        nvd_results = await ThreatIntelService.fetch_nvd_data()
+        abuse_results = await ThreatIntelService.fetch_abuseipdb_data()
+        feodo_results = await ThreatIntelService.fetch_feodo_tracker()
+        openphish_results = await ThreatIntelService.fetch_openphish()
+        urlhaus_results = await ThreatIntelService.fetch_urlhaus()
+        threatfox_results = await ThreatIntelService.fetch_threatfox()
         feed_results = await ThreatIntelService.fetch_rss_feeds()
-
-        for item in feed_results:
-            link = (item.get("link") or "").strip()
-            if not link or link in existing_feed_links:
+        
+        all_incidents = (
+            nvd_results + abuse_results + feodo_results +
+            openphish_results + urlhaus_results + threatfox_results
+        )
+        
+        # Save incidents
+        existing_links = {inc.link for inc in db.query(ThreatFeed).all()}
+        
+        for incident_data in all_incidents:
+            title = incident_data.get("title", "")
+            existing = db.query(ThreatIncident).filter(
+                ThreatIncident.title == title,
+                ThreatIncident.source == incident_data.get("source", "")
+            ).first()
+            if not existing:
+                incident = ThreatIncident(
+                    title=title,
+                    description=incident_data.get("description", ""),
+                    severity=incident_data.get("severity", "medium"),
+                    source=incident_data.get("source", "Unknown"),
+                    source_url=incident_data.get("source_url", ""),
+                    published_date=datetime.now(),
+                    status="active",
+                    indicators=incident_data.get("indicators", []),
+                )
+                db.add(incident)
+                new_count["incidents"] += 1
+        
+        # Save feeds
+        for article in feed_results:
+            link = article.get("link", "")
+            if not link or link in existing_links:
                 continue
-            if link in {feed.link for feed in new_feeds_batch}:
-                continue
-
-            new_feeds_batch.append(ThreatFeed(
-                title=item.get("title", ""),
-                summary=item.get("summary", ""),
+            feed = ThreatFeed(
+                title=article.get("title", ""),
+                summary=article.get("summary", ""),
                 link=link,
-                source=item.get("source", "Unknown"),
-                category=item.get("category", "news"),
-                published_date=ThreatIntelService.parse_date(item.get("published")),
-                is_read=False,
-            ))
-            existing_feed_links.add(link)
-
-        if new_feeds_batch:
-            db.bulk_save_objects(new_feeds_batch)
-            logger.info(f"✅ Bulk inserted {len(new_feeds_batch)} new feeds")
-
+                source=article.get("source", "Unknown"),
+                category=article.get("category", "news"),
+                published_date=datetime.now(),
+                is_read=False
+            )
+            db.add(feed)
+            new_count["feeds"] += 1
+            existing_links.add(link)
+        
         db.commit()
+        
         elapsed = (datetime.now() - start_time).total_seconds()
-
+        
         return {
-            "new_incidents": 0,
-            "new_feeds": len(new_feeds_batch),
+            "new_incidents": new_count["incidents"],
+            "new_feeds": new_count["feeds"],
             "total_incidents": db.query(ThreatIncident).count(),
             "total_feeds": db.query(ThreatFeed).count(),
-            "sources_used": list(ThreatIntelService.RSS_FEEDS.keys()),
+            "sources_used": ["NVD", "AbuseIPDB", "Feodo Tracker", "OpenPhish", "URLhaus", "ThreatFox"] + list(ThreatIntelService.RSS_FEEDS.keys()),
             "elapsed_seconds": round(elapsed, 2),
         }
-
-    # ============================================
-    # OSINT - IP Lookup
-    # ============================================
-    @staticmethod
-    async def lookup_ip(ip: str) -> Dict:
-        result = {"ip": ip, "timestamp": datetime.now().isoformat()}
-
-        async with aiohttp.ClientSession() as session:
-            # AbuseIPDB
-            if settings.ABUSEIPDB_API_KEY:
-                try:
-                    headers = {"Key": settings.ABUSEIPDB_API_KEY, "Accept": "application/json"}
-                    data = await ThreatIntelService._fetch_json(
-                        session,
-                        f"https://api.abuseipdb.com/api/v2/check?ipAddress={ip}&maxAgeInDays=90&verbose",
-                        headers=headers,
-                        timeout=15
-                    )
-                    d = data.get("data", {})
-                    result["abuseipdb"] = {
-                        "abuse_score": d.get("abuseConfidenceScore"),
-                        "country": d.get("countryCode"),
-                        "isp": d.get("isp"),
-                        "total_reports": d.get("totalReports"),
-                    }
-                except Exception as e:
-                    result["abuseipdb"] = {"error": str(e)}
-
-            # IPInfo
-            if settings.IPINFO_API_KEY:
-                try:
-                    data = await ThreatIntelService._fetch_json(
-                        session,
-                        f"https://ipinfo.io/{ip}/json?token={settings.IPINFO_API_KEY}",
-                        timeout=15
-                    )
-                    result["ipinfo"] = {
-                        "country": data.get("country"),
-                        "region": data.get("region"),
-                        "city": data.get("city"),
-                        "org": data.get("org"),
-                    }
-                except Exception as e:
-                    result["ipinfo"] = {"error": str(e)}
-
-            # GreyNoise
-            if settings.GREYNOISE_API_KEY:
-                try:
-                    headers = {"key": settings.GREYNOISE_API_KEY}
-                    data = await ThreatIntelService._fetch_json(
-                        session,
-                        f"https://api.greynoise.io/v3/community/{ip}",
-                        headers=headers,
-                        timeout=15
-                    )
-                    result["greynoise"] = {
-                        "noise": data.get("noise"),
-                        "classification": data.get("classification"),
-                        "name": data.get("name"),
-                    }
-                except Exception as e:
-                    result["greynoise"] = {"error": str(e)}
-
-            # CriminalIP (optional)
-            if settings.CRIMINALIP_API_KEY:
-                try:
-                    headers = {"x-api-key": settings.CRIMINALIP_API_KEY}
-                    data = await ThreatIntelService._fetch_json(
-                        session,
-                        f"https://api.criminalip.io/v1/ip/{ip}",
-                        headers=headers,
-                        timeout=15
-                    )
-                    result["criminalip"] = {
-                        "threat_score": data.get("threat_score"),
-                        "category": data.get("category"),
-                    }
-                except Exception as e:
-                    result["criminalip"] = {"error": str(e)}
-
-        # Threat score
-        abuse_score = result.get("abuseipdb", {}).get("abuse_score", 0) or 0
-        classification = result.get("greynoise", {}).get("classification", "")
-        criminal_score = result.get("criminalip", {}).get("threat_score", 0) or 0
-        
-        threat_score = abuse_score + (30 if classification == "malicious" else 0) + criminal_score
-        threat_score = min(threat_score, 100)
-
-        verdict = "malicious" if threat_score >= 70 else "suspicious" if threat_score >= 30 else "clean"
-        result["threat_score"] = threat_score
-        result["verdict"] = verdict
-
-        return result
-
-    # ============================================
-    # OSINT - Domain Lookup
-    # ============================================
-    @staticmethod
-    async def lookup_domain(domain: str) -> Dict:
-        result = {"domain": domain, "timestamp": datetime.now().isoformat()}
-
-        async with aiohttp.ClientSession() as session:
-            # VirusTotal
-            if settings.VIRUSTOTAL_API_KEY:
-                try:
-                    headers = {"x-apikey": settings.VIRUSTOTAL_API_KEY}
-                    data = await ThreatIntelService._fetch_json(
-                        session,
-                        f"https://www.virustotal.com/api/v3/domains/{domain}",
-                        headers=headers,
-                        timeout=15
-                    )
-                    attrs = data.get("data", {}).get("attributes", {})
-                    last_stats = attrs.get("last_analysis_stats", {})
-                    result["virustotal"] = {
-                        "malicious": last_stats.get("malicious", 0),
-                        "suspicious": last_stats.get("suspicious", 0),
-                        "harmless": last_stats.get("harmless", 0),
-                        "registrar": attrs.get("registrar"),
-                    }
-                except Exception as e:
-                    result["virustotal"] = {"error": str(e)}
-
-            # URLScan
-            if settings.URLSCAN_API_KEY:
-                try:
-                    headers = {"API-Key": settings.URLSCAN_API_KEY}
-                    data = await ThreatIntelService._fetch_json(
-                        session,
-                        f"https://urlscan.io/api/v1/search/?q=domain:{domain}&size=5",
-                        headers=headers,
-                        timeout=15
-                    )
-                    result["urlscan"] = {
-                        "total_scans": data.get("total", 0),
-                    }
-                except Exception as e:
-                    result["urlscan"] = {"error": str(e)}
-
-        vt = result.get("virustotal", {})
-        malicious = vt.get("malicious", 0) or 0
-        verdict = "malicious" if malicious >= 3 else "suspicious" if malicious >= 1 else "clean"
-        result["verdict"] = verdict
-
-        return result
-
-    # ============================================
-    # OSINT - Bulk IOC Lookup
-    # ============================================
-    @staticmethod
-    async def bulk_ioc_lookup(iocs: List[str]) -> Dict:
-        results = []
-        async with aiohttp.ClientSession() as session:
-            for ioc in iocs:
-                try:
-                    if settings.ABUSE_CH_API_KEY:
-                        payload = {"query": "search_ioc", "search_term": ioc}
-                        headers = {"API-KEY": settings.ABUSE_CH_API_KEY}
-                        data = await ThreatIntelService._fetch_json(
-                            session,
-                            ThreatIntelService.THREATFOX_API,
-                            method="POST",
-                            headers=headers,
-                            json_data=payload,
-                            timeout=15
-                        )
-                        if data.get("query_status") == "ok":
-                            matches = data.get("data", [])
-                            results.append({
-                                "ioc": ioc,
-                                "found": True,
-                                "matches": len(matches),
-                                "malware_families": list(set(m.get("malware") for m in matches)),
-                                "confidence": max((m.get("confidence_level", 0) for m in matches), default=0),
-                            })
-                            continue
-                    results.append({"ioc": ioc, "found": False})
-                except Exception as e:
-                    results.append({"ioc": ioc, "found": False, "error": str(e)})
-
-        return {"results": results, "total": len(results)}

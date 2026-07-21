@@ -1,3 +1,4 @@
+// frontend/app/threat-intel/source/page.tsx
 'use client';
 
 import { useState, useEffect } from 'react';
@@ -8,7 +9,8 @@ import {
   Moon, Skull, Bug, Hash, Link2, Mail, ExternalLink, Clock,
   Copy, Check, Database, X, ArrowUp, ArrowDown,
   SlidersHorizontal, Calendar, Tag, Info, Users, Flag, Layers,
-  Network, Server, ShieldCheck, Eye, Radio, Lock, Link
+  Network, Server, ShieldCheck, Eye, Radio, Lock, Link,
+  Loader2
 } from 'lucide-react';
 import toast from 'react-hot-toast';
 
@@ -33,6 +35,24 @@ const SEV_COLORS = {
   low: 'bg-blue-500/15 text-blue-400 border-blue-500/30',
 };
 
+function CopyButton({ text }: { text: string }) {
+  const [copied, setCopied] = useState(false);
+  const handleCopy = () => {
+    navigator.clipboard.writeText(text);
+    setCopied(true);
+    toast.success('Copied!');
+    setTimeout(() => setCopied(false), 2000);
+  };
+  return (
+    <button 
+      onClick={handleCopy} 
+      className="p-1 text-muted-foreground hover:text-foreground transition-colors"
+    >
+      {copied ? <Check className="w-3.5 h-3.5 text-green-400" /> : <Copy className="w-3.5 h-3.5" />}
+    </button>
+  );
+}
+
 export default function SourcePage() {
   const searchParams = useSearchParams();
   const router = useRouter();
@@ -54,9 +74,11 @@ export default function SourcePage() {
   const fetchSourceData = async (id: string) => {
     setLoading(true);
     try {
+      // Fetch all incidents and filter by source
       const res = await api.get(`/api/v1/threat-intel/incidents?source=${encodeURIComponent(id)}&limit=500`);
       const incidents = res.data.incidents || [];
       
+      // Calculate stats
       const stats = {
         total: incidents.length,
         critical: incidents.filter((i: any) => i.severity === 'critical').length,
@@ -65,6 +87,7 @@ export default function SourcePage() {
         low: incidents.filter((i: any) => i.severity === 'low').length,
       };
 
+      // Extract IOCs
       const iocs = {
         ips: [] as string[],
         domains: [] as string[],
@@ -95,51 +118,18 @@ export default function SourcePage() {
         (iocs as any)[key] = [...new Set((iocs as any)[key])];
       });
 
-      setSource({ name: id, ...stats, incidents, iocs });
+      setSource({ 
+        name: id, 
+        ...stats, 
+        incidents: incidents.slice(0, 100), 
+        iocs,
+        lastUpdated: new Date().toISOString()
+      });
     } catch (error) {
+      console.error('Failed to load source data:', error);
       toast.error('Failed to load source data');
     } finally {
       setLoading(false);
-    }
-  };
-
-  // Fix: Copy function with fallback
-  const copyToClipboard = (text: string) => {
-    try {
-      // Try modern clipboard API first
-      if (navigator.clipboard && navigator.clipboard.writeText) {
-        navigator.clipboard.writeText(text);
-      } else {
-        // Fallback for older browsers
-        const textarea = document.createElement('textarea');
-        textarea.value = text;
-        textarea.style.position = 'fixed';
-        textarea.style.opacity = '0';
-        document.body.appendChild(textarea);
-        textarea.select();
-        document.execCommand('copy');
-        document.body.removeChild(textarea);
-      }
-      setCopied(text);
-      toast.success('Copied to clipboard!');
-      setTimeout(() => setCopied(''), 2000);
-    } catch (err) {
-      // Final fallback
-      try {
-        const textarea = document.createElement('textarea');
-        textarea.value = text;
-        textarea.style.position = 'fixed';
-        textarea.style.opacity = '0';
-        document.body.appendChild(textarea);
-        textarea.select();
-        document.execCommand('copy');
-        document.body.removeChild(textarea);
-        setCopied(text);
-        toast.success('Copied to clipboard!');
-        setTimeout(() => setCopied(''), 2000);
-      } catch (e) {
-        toast.error('Failed to copy');
-      }
     }
   };
 
@@ -147,8 +137,11 @@ export default function SourcePage() {
     return (
       <div className="text-center py-12">
         <AlertTriangle className="w-12 h-12 text-yellow-400 mx-auto mb-3" />
-        <h2 className="text-white text-xl">No source selected</h2>
-        <button onClick={() => router.push('/threat-intel')} className="mt-4 px-4 py-2 bg-[#3b82f6] text-white rounded-lg">
+        <h2 className="text-foreground text-xl">No source selected</h2>
+        <button 
+          onClick={() => router.push('/threat-intel')} 
+          className="mt-4 px-4 py-2 bg-primary hover:bg-primary/90 text-primary-foreground rounded-lg transition-colors"
+        >
           Go to Dashboard
         </button>
       </div>
@@ -157,8 +150,9 @@ export default function SourcePage() {
 
   if (loading) {
     return (
-      <div className="flex items-center justify-center h-96">
-        <div className="text-[#64748b]">Loading source data...</div>
+      <div className="flex items-center justify-center h-96 gap-3">
+        <Loader2 className="w-8 h-8 text-primary animate-spin" />
+        <div className="text-muted-foreground">Loading source data...</div>
       </div>
     );
   }
@@ -167,8 +161,11 @@ export default function SourcePage() {
     return (
       <div className="text-center py-12">
         <AlertTriangle className="w-12 h-12 text-red-400 mx-auto mb-3" />
-        <h2 className="text-white text-xl">Source not found</h2>
-        <button onClick={() => router.push('/threat-intel')} className="mt-4 px-4 py-2 bg-[#3b82f6] text-white rounded-lg">
+        <h2 className="text-foreground text-xl">Source not found</h2>
+        <button 
+          onClick={() => router.push('/threat-intel')} 
+          className="mt-4 px-4 py-2 bg-primary hover:bg-primary/90 text-primary-foreground rounded-lg transition-colors"
+        >
           Go to Dashboard
         </button>
       </div>
@@ -189,32 +186,37 @@ export default function SourcePage() {
 
   return (
     <div className="max-w-[1400px] mx-auto p-6 space-y-5">
-      <button onClick={() => router.push('/threat-intel')} className="flex items-center gap-2 text-[#64748b] hover:text-white transition-colors">
+      <button 
+        onClick={() => router.push('/threat-intel')} 
+        className="flex items-center gap-2 text-muted-foreground hover:text-foreground transition-colors"
+      >
         <ArrowLeft className="w-4 h-4" /> Back to Dashboard
       </button>
 
       {/* Source Header */}
-      <div className="bg-[#0d1b2e] border border-[#1e3a5f] rounded-2xl p-6">
+      <div className="bg-panel border border-border rounded-2xl p-6">
         <div className="flex items-start justify-between">
           <div className="flex items-center gap-4">
             <div className={`p-3 rounded-xl ${iconInfo.bg}`}>
               <Icon className={`w-8 h-8 ${iconInfo.color}`} />
             </div>
             <div>
-              <h1 className="text-2xl font-bold text-white">{source.name}</h1>
-              <p className="text-[#64748b] text-sm">{source.total} incidents • {totalIocs} IOCs</p>
+              <h1 className="text-2xl font-bold text-foreground">{source.name}</h1>
+              <p className="text-muted-foreground text-sm">
+                {source.total} incidents • {totalIocs} IOCs • Updated {new Date(source.lastUpdated).toLocaleString()}
+              </p>
             </div>
           </div>
           <div className="flex gap-3">
             {[
-              { label: 'Critical', value: source.critical, color: 'text-red-400' },
-              { label: 'High', value: source.high, color: 'text-orange-400' },
-              { label: 'Medium', value: source.medium, color: 'text-yellow-400' },
+              { label: 'Critical', value: source.critical, color: 'text-critical' },
+              { label: 'High', value: source.high, color: 'text-high' },
+              { label: 'Medium', value: source.medium, color: 'text-medium' },
               { label: 'Low', value: source.low, color: 'text-blue-400' },
             ].map(({ label, value, color }) => (
-              <div key={label} className="bg-[#1e293b] rounded-xl px-4 py-2 text-center">
+              <div key={label} className="bg-surface-2 rounded-xl px-4 py-2 text-center">
                 <div className={`text-xl font-bold ${color}`}>{value}</div>
-                <div className="text-xs text-[#64748b]">{label}</div>
+                <div className="text-xs text-muted-foreground">{label}</div>
               </div>
             ))}
           </div>
@@ -222,7 +224,7 @@ export default function SourcePage() {
       </div>
 
       {/* Tabs */}
-      <div className="border-b border-[#1e3a5f]">
+      <div className="border-b border-border">
         <div className="flex gap-0.5">
           {[
             { id: 'incidents', label: '📡 Incidents', badge: source.incidents.length },
@@ -232,11 +234,15 @@ export default function SourcePage() {
               key={tab.id}
               onClick={() => setActiveTab(tab.id)}
               className={`flex items-center gap-2 px-5 py-3 text-sm font-medium border-b-2 transition-all ${
-                activeTab === tab.id ? 'text-[#3b82f6] border-[#3b82f6]' : 'text-[#64748b] border-transparent hover:text-white'
+                activeTab === tab.id 
+                  ? 'text-primary border-primary' 
+                  : 'text-muted-foreground border-transparent hover:text-foreground'
               }`}
             >
               {tab.label}
-              <span className="text-xs px-2 py-0.5 bg-[#1e293b] rounded-full">{tab.badge}</span>
+              <span className="text-xs px-2 py-0.5 bg-muted rounded-full text-muted-foreground">
+                {tab.badge}
+              </span>
             </button>
           ))}
         </div>
@@ -245,20 +251,20 @@ export default function SourcePage() {
       {/* Incidents Tab */}
       {activeTab === 'incidents' && (
         <div className="space-y-4">
-          <div className="flex flex-wrap gap-3 bg-[#0d1b2e] border border-[#1e3a5f] rounded-2xl p-4">
+          <div className="flex flex-wrap gap-3 bg-panel border border-border rounded-2xl p-4">
             <div className="relative flex-1 min-w-[200px]">
-              <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-[#475569]" />
+              <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
               <input
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
                 placeholder="Search incidents..."
-                className="w-full pl-10 pr-4 py-2 bg-[#1e293b] border border-[#334155] rounded-xl text-white placeholder-[#475569] text-sm focus:outline-none focus:border-[#3b82f6]"
+                className="w-full pl-10 pr-4 py-2 bg-muted border border-border rounded-xl text-foreground placeholder:text-muted-foreground text-sm focus:outline-none focus:border-primary"
               />
             </div>
             <select
               value={filterSeverity}
               onChange={(e) => setFilterSeverity(e.target.value)}
-              className="px-3 py-2 bg-[#1e293b] border border-[#334155] rounded-xl text-[#94a3b8] text-sm"
+              className="px-3 py-2 bg-muted border border-border rounded-xl text-muted-foreground text-sm focus:outline-none focus:border-primary"
             >
               <option value="all">All Severities</option>
               <option value="critical">🔴 Critical</option>
@@ -272,8 +278,8 @@ export default function SourcePage() {
             {filteredIncidents.map((incident: any) => (
               <div
                 key={incident.id}
-                className="bg-[#0d1b2e] border border-[#1e3a5f] hover:border-[#3b82f6]/40 rounded-xl p-4 cursor-pointer transition-all"
                 onClick={() => router.push(`/threat-intel/incident/${incident.id}`)}
+                className="bg-panel border border-border hover:border-primary/40 rounded-xl p-4 cursor-pointer transition-all group"
               >
                 <div className="flex items-start gap-4">
                   <div className="flex-1">
@@ -281,16 +287,27 @@ export default function SourcePage() {
                       <span className={`text-xs px-2 py-0.5 rounded-full ${SEV_COLORS[incident.severity] || SEV_COLORS.low}`}>
                         {incident.severity?.toUpperCase()}
                       </span>
-                      <span className="text-xs text-[#64748b]">{incident.published_date?.split('T')[0]}</span>
+                      <span className="text-xs text-muted-foreground">{incident.published_date?.split('T')[0]}</span>
+                      {incident.is_darkweb && (
+                        <span className="text-xs px-2 py-0.5 bg-purple-500/20 text-purple-400 rounded-full">🌑 Dark Web</span>
+                      )}
                     </div>
-                    <h3 className="text-white font-medium">{incident.title}</h3>
-                    <p className="text-[#94a3b8] text-sm line-clamp-2 mt-1">{incident.description}</p>
+                    <h3 className="text-foreground font-medium">{incident.title}</h3>
+                    <p className="text-muted-foreground text-sm line-clamp-2 mt-1">{incident.description}</p>
                   </div>
-                  <ExternalLink className="w-4 h-4 text-[#334155] flex-shrink-0 mt-2" />
+                  <ExternalLink className="w-4 h-4 text-muted-foreground group-hover:text-primary flex-shrink-0 mt-2" />
                 </div>
               </div>
             ))}
           </div>
+          
+          {filteredIncidents.length === 0 && (
+            <div className="bg-panel border border-border rounded-2xl p-12 text-center">
+              <AlertCircle className="w-12 h-12 text-muted-foreground mx-auto mb-3" />
+              <p className="text-foreground font-medium">No incidents found</p>
+              <p className="text-muted-foreground text-sm mt-1">Try adjusting your search or filters</p>
+            </div>
+          )}
         </div>
       )}
 
@@ -306,26 +323,28 @@ export default function SourcePage() {
               { label: 'Emails', count: source.iocs.emails.length, color: 'text-yellow-400' },
               { label: 'CVEs', count: source.iocs.cves.length, color: 'text-orange-400' },
             ].map(({ label, count, color }) => (
-              <div key={label} className="bg-[#1e293b] border border-[#334155] rounded-xl p-3 text-center">
+              <div key={label} className="bg-surface-2 border border-border rounded-xl p-3 text-center">
                 <div className={`text-2xl font-bold font-mono ${color}`}>{count}</div>
-                <div className="text-xs text-[#64748b]">{label}</div>
+                <div className="text-xs text-muted-foreground">{label}</div>
               </div>
             ))}
           </div>
 
-          <div className="bg-[#0d1b2e] border border-[#1e3a5f] rounded-2xl p-5 space-y-4">
+          <div className="bg-panel border border-border rounded-2xl p-5 space-y-4">
             {source.iocs.ips.length > 0 && (
               <div>
-                <h4 className="text-white font-semibold mb-2">IP Addresses ({source.iocs.ips.length})</h4>
+                <div className="flex items-center justify-between mb-2">
+                  <h4 className="text-foreground font-semibold">IP Addresses ({source.iocs.ips.length})</h4>
+                  <CopyButton text={source.iocs.ips.join('\n')} />
+                </div>
                 <div className="flex flex-wrap gap-2 max-h-40 overflow-y-auto">
                   {source.iocs.ips.map((ip: string, i: number) => (
                     <div
                       key={i}
-                      className="flex items-center gap-2 px-3 py-1.5 bg-[#1e293b] border border-[#334155] rounded-lg cursor-pointer hover:border-red-500/50 transition-colors"
-                      onClick={() => copyToClipboard(ip)}
+                      className="flex items-center gap-2 px-3 py-1.5 bg-surface-2 border border-border rounded-lg cursor-pointer hover:border-red-500/50 transition-colors"
                     >
                       <span className="text-sm text-red-400 font-mono">{ip}</span>
-                      {copied === ip ? <Check className="w-3 h-3 text-green-400" /> : <Copy className="w-3 h-3 text-[#475569]" />}
+                      <CopyButton text={ip} />
                     </div>
                   ))}
                 </div>
@@ -333,16 +352,18 @@ export default function SourcePage() {
             )}
             {source.iocs.domains.length > 0 && (
               <div>
-                <h4 className="text-white font-semibold mb-2">Domains ({source.iocs.domains.length})</h4>
+                <div className="flex items-center justify-between mb-2">
+                  <h4 className="text-foreground font-semibold">Domains ({source.iocs.domains.length})</h4>
+                  <CopyButton text={source.iocs.domains.join('\n')} />
+                </div>
                 <div className="flex flex-wrap gap-2 max-h-40 overflow-y-auto">
                   {source.iocs.domains.map((domain: string, i: number) => (
                     <div
                       key={i}
-                      className="flex items-center gap-2 px-3 py-1.5 bg-[#1e293b] border border-[#334155] rounded-lg cursor-pointer hover:border-blue-500/50 transition-colors"
-                      onClick={() => copyToClipboard(domain)}
+                      className="flex items-center gap-2 px-3 py-1.5 bg-surface-2 border border-border rounded-lg cursor-pointer hover:border-blue-500/50 transition-colors"
                     >
                       <span className="text-sm text-blue-400 font-mono">{domain}</span>
-                      {copied === domain ? <Check className="w-3 h-3 text-green-400" /> : <Copy className="w-3 h-3 text-[#475569]" />}
+                      <CopyButton text={domain} />
                     </div>
                   ))}
                 </div>
@@ -350,16 +371,18 @@ export default function SourcePage() {
             )}
             {source.iocs.urls.length > 0 && (
               <div>
-                <h4 className="text-white font-semibold mb-2">URLs ({source.iocs.urls.length})</h4>
+                <div className="flex items-center justify-between mb-2">
+                  <h4 className="text-foreground font-semibold">URLs ({source.iocs.urls.length})</h4>
+                  <CopyButton text={source.iocs.urls.join('\n')} />
+                </div>
                 <div className="flex flex-wrap gap-2 max-h-40 overflow-y-auto">
                   {source.iocs.urls.map((url: string, i: number) => (
                     <div
                       key={i}
-                      className="flex items-center gap-2 px-3 py-1.5 bg-[#1e293b] border border-[#334155] rounded-lg cursor-pointer hover:border-purple-500/50 transition-colors"
-                      onClick={() => copyToClipboard(url)}
+                      className="flex items-center gap-2 px-3 py-1.5 bg-surface-2 border border-border rounded-lg cursor-pointer hover:border-purple-500/50 transition-colors"
                     >
                       <span className="text-sm text-purple-400 font-mono truncate max-w-[200px]">{url}</span>
-                      {copied === url ? <Check className="w-3 h-3 text-green-400" /> : <Copy className="w-3 h-3 text-[#475569]" />}
+                      <CopyButton text={url} />
                     </div>
                   ))}
                 </div>

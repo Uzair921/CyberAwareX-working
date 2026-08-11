@@ -17,6 +17,8 @@ from app.api.v1 import geo  # <--- ADD THIS LINE
 from app.api.v1 import features
 from app.api.v1 import invitations
 from app.api.v1 import assets
+from app.api.v1 import d3fend
+from app.api.v1 import org_vulnerabilities
 import logging
 import os
 
@@ -53,10 +55,12 @@ app.include_router(threat_intel.router)
 app.include_router(threat_intel_enhanced.router)
 app.include_router(feed_detail.router)
 app.include_router(apt.router)
+app.include_router(d3fend.router)
 app.include_router(geo.router)  # <--- This is already there
 app.include_router(features.router)
 app.include_router(invitations.router)
 app.include_router(assets.router)
+app.include_router(org_vulnerabilities.router)
 
 logger.info("✅ All routers registered successfully")
 

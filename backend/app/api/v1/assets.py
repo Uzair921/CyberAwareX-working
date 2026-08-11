@@ -10,6 +10,8 @@ from app.models.user import User
 from app.utils.security import get_current_active_user
 from app.core.roles import ORG_ADMIN
 from app.schemas.asset import AssetCreate, AssetUpdate, AssetResponse, AssetDiscoveryRequest
+from app.models.asset_software import AssetSoftware
+from app.schemas.asset_software import AssetSoftwareCreate, AssetSoftwareResponse
 from app.services.discovery_service import run_discovery
 from datetime import datetime, timezone
 
@@ -353,3 +355,77 @@ def discover_assets(
         "created": created_count,
         "updated": updated_count,
     }
+
+
+@router.get("/{asset_id}/software", response_model=list[AssetSoftwareResponse])
+def get_asset_software(
+    asset_id: str,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_active_user)
+):
+    """List installed software for a specific asset."""
+    _require_org_admin(current_user)
+
+    asset = db.query(Asset).filter(Asset.id == asset_id).first()
+    if not asset:
+        raise HTTPException(status_code=404, detail="Asset not found")
+    if asset.organization_id != current_user.organization_id:
+        raise HTTPException(status_code=403, detail="Access denied")
+
+    return db.query(AssetSoftware).filter(AssetSoftware.asset_id == asset_id).all()
+
+
+@router.post("/{asset_id}/software", response_model=AssetSoftwareResponse)
+def add_asset_software(
+    asset_id: str,
+    payload: AssetSoftwareCreate,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_active_user)
+):
+    """Add an installed software entry to an asset."""
+    _require_org_admin(current_user)
+
+    asset = db.query(Asset).filter(Asset.id == asset_id).first()
+    if not asset:
+        raise HTTPException(status_code=404, detail="Asset not found")
+    if asset.organization_id != current_user.organization_id:
+        raise HTTPException(status_code=403, detail="Access denied")
+
+    new_sw = AssetSoftware(
+        id=str(uuid.uuid4()),
+        asset_id=asset_id,
+        name=payload.name,
+        version=payload.version,
+        vendor=payload.vendor,
+    )
+    db.add(new_sw)
+    db.commit()
+    db.refresh(new_sw)
+    return new_sw
+
+
+@router.delete("/{asset_id}/software/{software_id}")
+def delete_asset_software(
+    asset_id: str,
+    software_id: str,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_active_user)
+):
+    """Remove an installed software entry from an asset."""
+    _require_org_admin(current_user)
+
+    asset = db.query(Asset).filter(Asset.id == asset_id).first()
+    if not asset:
+        raise HTTPException(status_code=404, detail="Asset not found")
+    if asset.organization_id != current_user.organization_id:
+        raise HTTPException(status_code=403, detail="Access denied")
+
+    sw = db.query(AssetSoftware).filter(
+        AssetSoftware.id == software_id, AssetSoftware.asset_id == asset_id
+    ).first()
+    if not sw:
+        raise HTTPException(status_code=404, detail="Software entry not found")
+
+    db.delete(sw)
+    db.commit()
+    return {"message": "Software entry removed"}

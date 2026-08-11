@@ -23,3 +23,9 @@ class EmailTemplate(Base):
     created_by = Column(String(36), ForeignKey("users.id"))
     created_at = Column(DateTime(timezone=True), server_default=func.now())
     updated_at = Column(DateTime(timezone=True), onupdate=func.now())
+    is_ti_generated  = Column(Boolean, default=False, nullable=False)
+    source_type      = Column(String(50), nullable=True)    # ti_incident | ti_feed | ti_apt | ti_cve | ti_analysis
+    source_ti_id     = Column(String(36), nullable=True)
+    source_title     = Column(String(500), nullable=True)
+    ti_severity      = Column(String(20), nullable=True) 
+    ti_attack_type   = Column(String(100), nullable=True)

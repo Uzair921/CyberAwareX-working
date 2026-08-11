@@ -110,11 +110,14 @@ def get_apt_group_detail(
             "status": db_group.status,
             "icon": db_group.icon or "🎯",
             "description": db_group.description,
+            "description_clean": getattr(db_group, "description_clean", None),
             "techniques": db_group.techniques or [],
             "target_industries": db_group.target_sectors or [],
             "mitre_id": db_group.mitre_id,
+            "mitre_group_id": getattr(db_group, "mitre_group_id", None),
             "aliases": db_group.aliases or [],
             "software": db_group.associated_malware or [],
+            "references": getattr(db_group, "references_json", None) or [],
         }
     
     for apt in SAMPLE_APT_GROUPS:
@@ -152,3 +155,46 @@ def sync_apt_data(
     
     db.commit()
     return {"groups_synced": count, "message": f"Synced {count} APT groups"}
+
+
+@router.post("/sync-mitre")
+def sync_mitre_attack(
+    db: Session = Depends(get_db),
+    current_user=Depends(get_current_active_user),
+):
+    """Re-enrich all threat_actors from cached MITRE ATT&CK STIX."""
+    if getattr(current_user, "role", None) not in ("super_admin", "org_admin"):
+        raise HTTPException(status_code=403, detail="Admin access required")
+    from app.services.mitre_apt_enricher import (
+        build_mitre_index,
+        enrich_group_by_name,
+        clean_description,
+    )
+    from app.models.threat_actor import ThreatActor
+
+    index = build_mitre_index()
+    updated = 0
+    for a in db.query(ThreatActor).all():
+        data = enrich_group_by_name(a.name, index)
+        if not data:
+            continue
+        a.aliases = data.get("aliases") or a.aliases or []
+        a.techniques = data.get("techniques") or []
+        a.associated_malware = data.get("software") or []
+        a.mitre_id = data.get("mitre_id") or a.mitre_id
+        a.technique_count = len(a.techniques or [])
+        a.malware_count = len(a.associated_malware or [])
+        if hasattr(a, "mitre_group_id"):
+            a.mitre_group_id = data.get("mitre_group_id")
+        if hasattr(a, "references_json"):
+            a.references_json = data.get("references") or []
+        if hasattr(a, "description_clean"):
+            a.description_clean = clean_description(
+                data.get("description") or a.description or ""
+            )
+        if data.get("description") and len(data["description"]) > len(a.description or ""):
+            a.description = data["description"]
+        updated += 1
+    db.commit()
+    return {"updated": updated, "message": f"MITRE ATT&CK enrich complete ({updated} actors)"}
+

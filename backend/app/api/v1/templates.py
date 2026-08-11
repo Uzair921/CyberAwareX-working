@@ -147,3 +147,118 @@ def delete_template(
     db.commit()
     
     return {"message": "Template deleted successfully"}
+
+
+# ---------------------------------------------------------------
+# TI → Template generation endpoints
+# ---------------------------------------------------------------
+from pydantic import BaseModel, Field
+from typing import Dict, Any, List
+
+class GenerateFromTIRequest(BaseModel):
+    source_type: str = Field(..., description="incident | feed | apt | cve | analysis")
+    source_id: Optional[str] = None
+    org_id: Optional[str] = None
+    save: bool = False
+    description: Optional[str] = ""
+    severity: Optional[str] = "high"
+    analysis: Optional[Dict[str, Any]] = None
+
+
+class BulkGenerateRequest(BaseModel):
+    days: int = 7
+    limit: int = 5
+    min_severity: str = "high"
+    org_id: Optional[str] = None
+    save: bool = False
+
+
+@router.post("/generate-from-ti", summary="Generate phishing template from Threat Intelligence")
+async def generate_from_ti(
+    payload: GenerateFromTIRequest,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_active_user),
+):
+    from app.services.threat_to_template_service import ThreatToTemplateService
+
+    source = payload.source_type.lower().strip()
+
+    if source == "incident":
+        if not payload.source_id:
+            raise HTTPException(status_code=400, detail="source_id required for incident")
+        result = await ThreatToTemplateService.generate_from_incident(
+            incident_id=payload.source_id,
+            db=db,
+            org_id=payload.org_id,
+            save=payload.save,
+            created_by=str(current_user.id),
+        )
+    elif source == "feed":
+        if not payload.source_id:
+            raise HTTPException(status_code=400, detail="source_id required for feed")
+        result = await ThreatToTemplateService.generate_from_feed(
+            feed_id=payload.source_id,
+            db=db,
+            org_id=payload.org_id,
+            save=payload.save,
+            created_by=str(current_user.id),
+        )
+    elif source == "apt":
+        if not payload.source_id:
+            raise HTTPException(status_code=400, detail="source_id required for apt")
+        result = await ThreatToTemplateService.generate_from_apt(
+            apt_id=payload.source_id,
+            db=db,
+            org_id=payload.org_id,
+            save=payload.save,
+            created_by=str(current_user.id),
+        )
+    elif source == "cve":
+        if not payload.source_id:
+            raise HTTPException(status_code=400, detail="source_id (CVE ID) required")
+        result = await ThreatToTemplateService.generate_from_cve(
+            cve_id=payload.source_id,
+            description=payload.description or "",
+            severity=payload.severity or "high",
+            db=db,
+            org_id=payload.org_id,
+            save=payload.save,
+            created_by=str(current_user.id),
+        )
+    elif source == "analysis":
+        if not payload.analysis:
+            raise HTTPException(status_code=400, detail="analysis object required")
+        result = await ThreatToTemplateService.generate_from_analysis(
+            analysis=payload.analysis,
+            db=db,
+            org_id=payload.org_id,
+            save=payload.save,
+            created_by=str(current_user.id),
+        )
+    else:
+        raise HTTPException(status_code=400, detail=f"Invalid source_type: {payload.source_type}")
+
+    if not result.get("success"):
+        raise HTTPException(status_code=404, detail=result.get("error", "Generation failed"))
+
+    return result
+
+
+@router.post("/generate-from-recent-ti", summary="Bulk-generate templates from recent high-severity incidents")
+async def generate_from_recent_ti(
+    payload: BulkGenerateRequest,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_active_user),
+):
+    from app.services.threat_to_template_service import ThreatToTemplateService
+
+    result = await ThreatToTemplateService.bulk_generate_from_recent(
+        db=db,
+        days=payload.days,
+        limit=payload.limit,
+        min_severity=payload.min_severity,
+        org_id=payload.org_id,
+        save=payload.save,
+        created_by=str(current_user.id),
+    )
+    return result

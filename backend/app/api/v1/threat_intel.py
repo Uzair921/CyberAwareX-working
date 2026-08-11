@@ -264,6 +264,10 @@ def get_stats(
 # ============================================
 # OSINT - IP Lookup - NO AUTH
 # ============================================
+@router.get("/osint/cve/{cve_id}")
+async def lookup_cve(cve_id: str):
+    return await ThreatIntelService.lookup_cve(cve_id)
+
 @router.get("/osint/ip/{ip_address}")
 async def lookup_ip(
     ip_address: str

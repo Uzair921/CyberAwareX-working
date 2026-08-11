@@ -9,6 +9,8 @@ interface IOCTableProps {
 }
 
 export default function IOCTable({ incidents }: IOCTableProps) {
+  const [activeCategory, setActiveCategory] = useState('All');
+  const [selectedIoc, setSelectedIoc] = useState<any>(null);
   const [search, setSearch] = useState('');
   const [filterType, setFilterType] = useState('');
   const [filterSource, setFilterSource] = useState('');
@@ -80,10 +82,11 @@ export default function IOCTable({ incidents }: IOCTableProps) {
 
     const hashes = text.match(hashPattern) || [];
     hashes.forEach(hash => {
+      const hashType = hash.length === 32 ? 'MD5' : hash.length === 40 ? 'SHA1' : 'SHA256';
       iocs.push({
         id: `hash-${hash}`,
         indicator: hash.length > 50 ? hash.slice(0, 50) + '…' : hash,
-        type: 'SHA-256',
+        type: hashType,
         source: inc.source || 'Unknown',
         risk: inc.severity === 'critical' ? 85 : inc.severity === 'high' ? 65 : inc.severity === 'medium' ? 45 : 15,
         country: extractCountry(text),
@@ -133,16 +136,31 @@ export default function IOCTable({ incidents }: IOCTableProps) {
     return '??';
   }
 
+  function categoryOf(type: string): string {
+    if (type === 'IPv4' || type === 'IPv6') return 'IPs';
+    if (type === 'Domain') return 'Domains';
+    if (type === 'URL') return 'URLs';
+    if (type === 'MD5' || type === 'SHA1' || type === 'SHA256') return 'Hashes';
+    return 'Other';
+  }
+
+  const categoryCounts: Record<string, number> = { All: iocs.length, IPs: 0, Domains: 0, URLs: 0, Hashes: 0 };
+  iocs.forEach(i => {
+    const cat = categoryOf(i.type);
+    if (categoryCounts[cat] !== undefined) categoryCounts[cat] += 1;
+  });
+
   const filteredIocs = iocs.filter(ioc => {
+    const matchCategory = activeCategory === 'All' || categoryOf(ioc.type) === activeCategory;
     const matchSearch = ioc.indicator.toLowerCase().includes(search.toLowerCase()) ||
                         ioc.source.toLowerCase().includes(search.toLowerCase());
     const matchType = !filterType || ioc.type === filterType;
     const matchSource = !filterSource || ioc.source === filterSource;
-    return matchSearch && matchType && matchSource;
+    return matchCategory && matchSearch && matchType && matchSource;
   });
 
   const sources = [...new Set(iocs.map(i => i.source))];
-  const types = [...new Set(iocs.map(i => i.type))];
+  const types = [...new Set(iocs.filter(i => activeCategory === 'All' || categoryOf(i.type) === activeCategory).map(i => i.type))];
 
   // Pagination
   const totalPages = Math.ceil(filteredIocs.length / rowsPerPage);
@@ -173,6 +191,23 @@ export default function IOCTable({ incidents }: IOCTableProps) {
           <h3 className="text-sm font-semibold">IOC Intelligence</h3>
           <span className="text-[10px] text-[#94A3B8]">{iocs.length} indicators</span>
         </div>
+      </div>
+      <div className="flex flex-wrap items-center gap-1 px-3 py-2 border-b border-[#1F2937]">
+        {['All', 'IPs', 'Domains', 'URLs', 'Hashes'].map(cat => (
+          <button
+            key={cat}
+            onClick={() => { setActiveCategory(cat); setCurrentPage(1); setFilterType(''); }}
+            className={`px-3 py-1.5 rounded-md text-[11px] font-medium transition-colors ${
+              activeCategory === cat
+                ? 'bg-[#2563EB] text-white'
+                : 'text-[#94A3B8] hover:bg-[#1F2937] hover:text-[#E5E7EB]'
+            }`}
+          >
+            {cat} <span className="opacity-70">({categoryCounts[cat] ?? 0})</span>
+          </button>
+        ))}
+      </div>
+      <div className="flex flex-wrap items-center justify-end gap-2 px-3 py-2 border-b border-[#1F2937]">
         <div className="flex flex-wrap items-center gap-2">
           <div className="relative">
             <Search className="h-3 w-3 absolute left-2 top-1/2 -translate-y-1/2 text-[#64748B]" />
@@ -247,7 +282,7 @@ export default function IOCTable({ incidents }: IOCTableProps) {
                   </span>
                 </td>
                 <td className="px-3 py-2.5 text-right">
-                  <button className="text-[#94A3B8] hover:text-[#E5E7EB] text-[10px] flex items-center gap-1 transition-colors">
+                  <button onClick={() => setSelectedIoc(r)} className="text-[#94A3B8] hover:text-[#E5E7EB] text-[10px] flex items-center gap-1 transition-colors">
                     Investigate <ExternalLink className="h-3 w-3" />
                   </button>
                 </td>
@@ -296,6 +331,66 @@ export default function IOCTable({ incidents }: IOCTableProps) {
           </button>
         </div>
       </div>
+
+      {selectedIoc && (
+        <div className="fixed inset-0 z-50 flex justify-end">
+          <div className="absolute inset-0 bg-black/60" onClick={() => setSelectedIoc(null)} />
+          <div className="relative w-full max-w-sm h-full bg-[#111827] border-l border-[#1F2937] overflow-y-auto">
+            <div className="flex items-center justify-between p-4 border-b border-[#1F2937]">
+              <h3 className="text-sm font-semibold text-[#E5E7EB]">IOC Details</h3>
+              <button onClick={() => setSelectedIoc(null)} className="text-[#94A3B8] hover:text-[#E5E7EB] text-lg leading-none">&times;</button>
+            </div>
+            <div className="p-4 space-y-4">
+              <div>
+                <p className="text-[10px] uppercase text-[#64748B] mb-1">Indicator</p>
+                <p className="font-mono text-[13px] text-[#E5E7EB] break-all">{selectedIoc.indicator}</p>
+              </div>
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <p className="text-[10px] uppercase text-[#64748B] mb-1">Type</p>
+                  <span className="text-[11px] font-mono px-1.5 py-0.5 rounded border border-[#1F2937] bg-[#0F172A] text-[#94A3B8]">{selectedIoc.type}</span>
+                </div>
+                <div>
+                  <p className="text-[10px] uppercase text-[#64748B] mb-1">Status</p>
+                  <span className={`inline-flex items-center gap-1 text-[11px] font-medium px-1.5 py-0.5 rounded border ${getStatusPill(selectedIoc.status)}`}>
+                    <span className="h-1 w-1 rounded-full bg-current" />
+                    {selectedIoc.status}
+                  </span>
+                </div>
+              </div>
+              <div>
+                <p className="text-[10px] uppercase text-[#64748B] mb-1">Risk Score</p>
+                <div className="flex items-center gap-2">
+                  <div className="flex-1 h-1.5 bg-[#1F2937] rounded overflow-hidden">
+                    <div className={`h-full ${getRiskBar(selectedIoc.risk)}`} style={{ width: `${selectedIoc.risk}%` }} />
+                  </div>
+                  <span className="text-[11px] font-mono font-medium text-[#E5E7EB]">{selectedIoc.risk}</span>
+                </div>
+              </div>
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <p className="text-[10px] uppercase text-[#64748B] mb-1">Source</p>
+                  <p className="text-[12px] text-[#E5E7EB]">{selectedIoc.source}</p>
+                </div>
+                <div>
+                  <p className="text-[10px] uppercase text-[#64748B] mb-1">Country</p>
+                  <p className="text-[12px] text-[#E5E7EB]">{selectedIoc.cc} {selectedIoc.country}</p>
+                </div>
+              </div>
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <p className="text-[10px] uppercase text-[#64748B] mb-1">First Seen</p>
+                  <p className="text-[12px] font-mono text-[#E5E7EB]">{selectedIoc.firstSeen}</p>
+                </div>
+                <div>
+                  <p className="text-[10px] uppercase text-[#64748B] mb-1">Last Seen</p>
+                  <p className="text-[12px] font-mono text-[#E5E7EB]">{selectedIoc.lastSeen}</p>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

@@ -1,4 +1,4 @@
-from sqlalchemy import Column, String, Integer, Boolean, DateTime, Text, ForeignKey, Enum
+from sqlalchemy import Column, String, Integer, Boolean, DateTime, Text, ForeignKey, Enum, JSON
 from sqlalchemy.sql import func
 import uuid
 import enum
@@ -30,3 +30,9 @@ class Campaign(Base):
     opened_count = Column(Integer, default=0)
     clicked_count = Column(Integer, default=0)
     is_active = Column(Boolean, default=True)
+    target_departments = Column(JSON, default=list)
+    target_user_ids = Column(JSON, default=list)
+    reported_count = Column(Integer, default=0)
+    ignored_count = Column(Integer, default=0)
+    organization_id = Column(String(36), nullable=True)
+    launched_at = Column(DateTime(timezone=True), nullable=True)

@@ -1,3 +1,17 @@
+
+import re
+import html as _html
+
+def _strip_html(s: str) -> str:
+    if not s:
+        return ""
+    s = re.sub(r"<script[\s\S]*?</script>", "", s, flags=re.I)
+    s = re.sub(r"<br\s*/?>", "\n", s, flags=re.I)
+    s = re.sub(r"</p>", "\n\n", s, flags=re.I)
+    s = re.sub(r"<[^>]+>", "", s)
+    s = _html.unescape(s)
+    return re.sub(r"\n{3,}", "\n\n", s).strip()
+
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
 from sqlalchemy import or_
@@ -11,7 +25,8 @@ def _feed_to_dict(f: ThreatFeed) -> dict:
     return {
         "id": f.id,
         "title": f.title,
-        "summary": f.summary,
+        "summary": _strip_html(f.summary or ""),
+        "link": f.link,
         "link": f.link,
         "source": f.source,
         "category": f.category,

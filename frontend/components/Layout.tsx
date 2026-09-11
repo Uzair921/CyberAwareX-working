@@ -5,7 +5,11 @@ import { usePathname, useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { useAuth } from '@/lib/auth-context';
 import {
-  LayoutDashboard, Building2, Users, GitBranch,
+  LayoutDashboard,
+  GraduationCap,
+  Library,
+  ClipboardList,
+  Route, Building2, Users, GitBranch,
   Shield, Target, FileText, BarChart3, Brain,
   Settings, LogOut, Menu, X, Bell, Search,
   Database, Activity, AlertTriangle, Globe,
@@ -14,7 +18,8 @@ import {
   UserCheck, Award, Link as LinkIcon, Mail, Phone, Map,
   File, Tag, AlertCircle, CheckCircle, Zap,
   TrendingUp, TrendingDown, Minus, Plus,
-  Eye, Edit, Trash2, ArrowLeft, ExternalLink
+  Eye, Edit, Trash2, ArrowLeft, ExternalLink,
+  Network, BookOpen
 } from 'lucide-react';
 import toast from 'react-hot-toast';
 
@@ -59,6 +64,22 @@ export default function Layout({ children }: { children: React.ReactNode }) {
         { name: 'Departments', icon: GitBranch, path: '/departments' },
         { name: 'Users', icon: Users, path: '/users' },
         { name: 'Assets', icon: Database, path: '/assets' },
+        { name: 'Architecture', icon: Network, path: '/security-architecture' },
+        { name: 'Frameworks', icon: BookOpen, path: '/security-frameworks' },
+      ]
+    },
+    {
+      title: 'TRAINING & AWARENESS',
+      visible: isOrgAdmin || isSuperAdmin,
+      items: [
+        { name: 'Dashboard', icon: LayoutDashboard, path: '/training' },
+      { name: 'Safety Check', icon: Shield, path: '/training/assessment' },
+        { name: 'Library', icon: Library, path: '/training/library' },
+        { name: 'Courses', icon: BookOpen, path: '/training/courses' },
+      { name: 'Scenarios', icon: Target, path: '/training/scenarios' },
+        { name: 'Quizzes', icon: ClipboardList, path: '/training/quizzes' },
+        { name: 'My Learning', icon: GraduationCap, path: '/training/my' },
+      { name: 'Assign', icon: Users, path: '/training/assign' },
       ]
     },
     {
@@ -104,7 +125,7 @@ export default function Layout({ children }: { children: React.ReactNode }) {
         <div className="w-7 h-7 rounded bg-[#2563EB]/20 border border-[#2563EB]/30 flex items-center justify-center">
           <Shield className="w-4 h-4 text-[#2563EB]" />
         </div>
-        <span className="font-semibold text-sm tracking-tight">CyberAwareX</span>
+        <span className="font-semibold text-sm tracking-tight">Defend Core One</span>
       </div>
 
       {/* Navigation */}

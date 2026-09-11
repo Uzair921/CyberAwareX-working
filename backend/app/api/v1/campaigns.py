@@ -14,6 +14,12 @@ from app.models.campaign_recipient import CampaignRecipient
 from app.models.user import User
 from app.models.department import Department
 from app.utils.security import get_current_active_user
+from app.services.audit_service import audit_from_request
+from app.services.email_sender import send_email, resolve_config
+try:
+    from app.models.email_configuration import EmailConfiguration
+except Exception:
+    EmailConfiguration = None
 
 try:
     from app.models.email_template import EmailTemplate
@@ -209,6 +215,8 @@ def create_campaign(
     if hasattr(c, "target_user_ids"):
         c.target_user_ids = user_ids
 
+    if body.get("email_config_id"):
+        c.email_config_id = body.get("email_config_id")
     db.add(c)
     db.flush()
 
@@ -231,6 +239,18 @@ def create_campaign(
     c.total_recipients = len(targets)
     db.commit()
     db.refresh(c)
+    try:
+        audit_from_request(
+            db, request if "request" in dir() else None, current_user,
+            action="campaign.create",
+            category="campaign",
+            severity="low",
+            resource_type="campaign",
+            resource_id=getattr(c, "id", None) or getattr(campaign, "id", None),
+            message="Campaign created",
+        )
+    except Exception:
+        pass
     return _campaign_dict(c, {"recipients_created": len(targets)})
 
 
@@ -309,6 +329,18 @@ def delete_campaign(
     db.query(CampaignRecipient).filter(CampaignRecipient.campaign_id == campaign_id).delete()
     db.delete(c)
     db.commit()
+    try:
+        audit_from_request(
+            db, None, current_user,
+            action="campaign.delete",
+            category="campaign",
+            severity="medium",
+            resource_type="campaign",
+            resource_id=campaign_id,
+            message="Campaign deleted",
+        )
+    except Exception:
+        pass
     return {"message": "Campaign deleted"}
 
 
@@ -343,74 +375,125 @@ def launch_campaign(
     campaign_id: str,
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_active_user),
+    request: Request = None,
 ):
-    """
-    Mark campaign in_progress and 'send' to all pending recipients.
-    Real SMTP can be wired later; here we simulate send + store tracking tokens.
-    """
+    """Launch campaign: send phishing emails via configured SMTP."""
     c = db.query(Campaign).filter(Campaign.id == campaign_id).first()
     if not c:
         raise HTTPException(404, "Campaign not found")
 
-    recipients = (
-        db.query(CampaignRecipient)
-        .filter(CampaignRecipient.campaign_id == campaign_id)
-        .all()
-    )
-    if not recipients:
-        # try rebuild from targets
-        org_id = getattr(c, "organization_id", None) or getattr(current_user, "organization_id", None)
-        targets = _resolve_targets(
-            db,
-            org_id,
-            getattr(c, "target_departments", None) or [],
-            getattr(c, "target_user_ids", None) or [],
-        )
+    org_id = getattr(c, "organization_id", None) or getattr(current_user, "organization_id", None)
+
+    rows = db.query(CampaignRecipient).filter(CampaignRecipient.campaign_id == campaign_id).all()
+    if not rows:
+        dept_ids = getattr(c, "target_departments", None) or []
+        user_ids = getattr(c, "target_user_ids", None) or []
+        targets = _resolve_targets(db, org_id, dept_ids, user_ids)
         for u in targets:
-            r = CampaignRecipient(
+            if not getattr(u, "email", None):
+                continue
+            rec = CampaignRecipient(
                 id=str(uuid.uuid4()),
                 campaign_id=c.id,
                 user_id=u.id,
-                email=getattr(u, "email", None),
+                email=u.email,
                 full_name=getattr(u, "full_name", None) or getattr(u, "username", None),
                 department_id=getattr(u, "department_id", None),
                 status="pending",
                 tracking_token=secrets.token_urlsafe(24),
             )
-            db.add(r)
+            db.add(rec)
         db.flush()
-        recipients = (
-            db.query(CampaignRecipient)
-            .filter(CampaignRecipient.campaign_id == campaign_id)
-            .all()
-        )
+        rows = db.query(CampaignRecipient).filter(CampaignRecipient.campaign_id == campaign_id).all()
 
-    if not recipients:
-        raise HTTPException(400, "No recipients. Select departments or users first.")
+    if not rows:
+        raise HTTPException(400, "No recipients to launch")
+
+    try:
+        cfg = resolve_config(db, str(org_id), getattr(c, "email_config_id", None))
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+
+    subject = c.name or "Security notice"
+    html = "<p>Hello {{user_name}},</p><p>Please review this message.</p>"
+    plain = "Hello {{user_name}}, please review this message."
+    if EmailTemplate is not None and getattr(c, "template_id", None):
+        tpl = db.query(EmailTemplate).filter(EmailTemplate.id == c.template_id).first()
+        if tpl:
+            subject = tpl.subject or subject
+            html = tpl.content or html
+            plain = getattr(tpl, "plain_text", None) or plain
+
+    import os
+    base = str(request.base_url).rstrip("/") if request else "http://127.0.0.1:8000"
+    base = os.getenv("PUBLIC_API_BASE", base)
 
     sent = 0
-    for r in recipients:
-        if r.status != "pending" and r.sent_at:
+    failed = 0
+    errors = []
+    for r in rows:
+        if r.sent_at and r.status not in ("pending", "failed"):
             continue
-        if not r.tracking_token:
-            r.tracking_token = secrets.token_urlsafe(24)
-        r.status = "sent"
-        r.sent_at = _now()
-        sent += 1
-        _log_event(db, c.id, r.user_id, "sent", r.id)
+        token = r.tracking_token or secrets.token_urlsafe(24)
+        r.tracking_token = token
+        name = r.full_name or r.email or "User"
+        body_html = (html or "").replace("{{user_name}}", name).replace("{{email}}", r.email or "")
+        body_plain = (plain or "").replace("{{user_name}}", name).replace("{{email}}", r.email or "")
+        pixel = f'<img src="{base}/api/v1/campaigns/track/open/{token}" width="1" height="1" alt="" />'
+        if "</body>" in body_html.lower():
+            body_html = re.sub(r"(?i)</body>", pixel + "</body>", body_html, count=1)
+        else:
+            body_html = body_html + pixel
+        report_url = f"{base}/api/v1/campaigns/track/report/{token}"
+        body_html += (
+            f'<p style="margin-top:16px;font-size:12px">'
+            f'<a href="{report_url}">Report this email to IT Security</a></p>'
+        )
+        click_url = f"{base}/api/v1/campaigns/track/click/{token}"
+        body_html = re.sub(
+            r"href=[\"\'](https?://[^\"\']+)[\"\']",
+            f'href="{click_url}"',
+            body_html,
+            count=1,
+            flags=re.I,
+        )
+        try:
+            send_email(cfg, r.email, subject, body_html, body_plain)
+            r.status = "sent"
+            r.sent_at = _now()
+            sent += 1
+            _log_event(db, c.id, r.user_id, "sent", recipient_id=r.id, request=request)
+        except Exception as ex:
+            r.status = "failed"
+            failed += 1
+            errors.append({"email": r.email, "error": str(ex)[:200]})
 
+    c.launched_at = _now()
     c.status = "in_progress"
-    if hasattr(c, "launched_at"):
-        c.launched_at = _now()
     _recalc_campaign_counts(db, c)
     db.commit()
-    db.refresh(c)
+    try:
+        audit_from_request(
+            db, request, current_user,
+            action="campaign.launch",
+            category="campaign",
+            severity="medium",
+            resource_type="campaign",
+            resource_id=c.id,
+            message=f"Launched campaign {c.name}",
+            details={"sent": sent, "failed": failed, "from_email": getattr(cfg, "from_email", None)},
+        )
+    except Exception:
+        pass
     return {
-        "message": f"Launched — {sent} emails marked sent (simulation)",
-        "campaign": _campaign_dict(c),
-        "note": "Wire SMTP in email_service to send real mail; tracking links use /api/v1/campaigns/track/...",
+        **_campaign_dict(c),
+        "sent": sent,
+        "failed": failed,
+        "errors": errors[:15],
+        "from_email": cfg.from_email,
+        "smtp_profile": cfg.name,
     }
-
+    # audit below is wrong place
 
 @router.post("/{campaign_id}/complete")
 def complete_campaign(
@@ -467,6 +550,30 @@ def track_click(token: str, request: Request, db: Session = Depends(get_db)):
             db.commit()
     from fastapi.responses import RedirectResponse
     return RedirectResponse(landing)
+
+
+
+@router.get("/track/report/{token}")
+def track_report_get(token: str, request: Request, db: Session = Depends(get_db)):
+    r = db.query(CampaignRecipient).filter(CampaignRecipient.tracking_token == token).first()
+    if not r:
+        return Response("<h3>Invalid or expired link</h3>", media_type="text/html")
+    r.reported_at = _now()
+    r.status = "reported"
+    if not r.opened_at:
+        r.opened_at = _now()
+    db.commit()
+    try:
+        _recalc_campaign_counts(db, db.query(Campaign).filter(Campaign.id == r.campaign_id).first())
+        db.commit()
+    except Exception:
+        pass
+    return Response(
+        "<!DOCTYPE html><html><body style='font-family:sans-serif;padding:2rem;background:#0f172a;color:#e2e8f0'>"
+        "<h2>Reported</h2><p>Thank you. This message was reported to your security team.</p>"
+        "<p style='color:#94a3b8;font-size:12px'>You can close this window.</p></body></html>",
+        media_type="text/html",
+    )
 
 
 @router.post("/track/report/{token}")

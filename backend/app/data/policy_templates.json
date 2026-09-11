@@ -1,0 +1,53 @@
+[
+  {
+    "title": "Information Security Policy",
+    "policy_type": "governance",
+    "framework_codes": [
+      "NIST_CSF",
+      "ISO27001"
+    ],
+    "summary": "Top-level policy establishing management direction and support for information security in accordance with business requirements and relevant laws and regulations (aligned to NIST CSF GV.PO and ISO/IEC 27001 A.5.1).",
+    "content": "1. PURPOSE\nThis policy establishes the organization's approach to managing cybersecurity and information security risk, consistent with the organizational mission and NIST CSF 2.0 Govern (GV) outcomes.\n\n2. SCOPE\nApplies to all employees, contractors, systems, data, and third parties that process or access organizational information assets.\n\n3. POLICY STATEMENTS\n3.1 Leadership is accountable for cybersecurity risk (GV.RR-01).\n3.2 A cybersecurity risk management policy is established, communicated, and enforced (GV.PO-01).\n3.3 Policy is reviewed at least annually or upon material change in threats, technology, or mission (GV.PO-02).\n3.4 Legal, regulatory, and contractual cybersecurity requirements are identified and managed (GV.OC-03).\n\n4. ROLES\n- Executive sponsor / CISO: approve policy, allocate resources\n- System owners: implement controls for assets under their control\n- All personnel: comply with policy and report incidents\n\n5. ENFORCEMENT\nNon-compliance may result in disciplinary action and/or contractual remedies.\n\n6. REVIEW\nOwner: Information Security. Review cycle: 12 months or after significant incidents/changes.\n\nReference: NIST CSWP 29 \u2014 CSF 2.0, Function GOVERN (GV.PO).\n"
+  },
+  {
+    "title": "Acceptable Use Policy",
+    "policy_type": "acceptable_use",
+    "framework_codes": [
+      "NIST_CSF",
+      "CIS_IG1"
+    ],
+    "summary": "Defines acceptable use of organizational systems, networks, and data to reduce human and operational risk (supports PR.AT awareness and PR.AA access outcomes).",
+    "content": "1. PURPOSE\nDefine permitted and prohibited use of company IT resources.\n\n2. SCOPE\nAll users of corporate endpoints, email, cloud services, and networks.\n\n3. ACCEPTABLE USE\n- Business purposes first; limited personal use if allowed by local rules\n- Protect credentials; do not share passwords\n- Report phishing and security incidents promptly\n\n4. PROHIBITED\n- Unauthorized access, malware introduction, data exfiltration\n- Illegal content, harassment, circumvention of security controls\n\n5. MONITORING\nActivity may be monitored in accordance with law and DE.CM continuous monitoring practices.\n\nReference: NIST CSF PR.AT, PR.AA, DE.CM.\n"
+  },
+  {
+    "title": "Access Control Policy",
+    "policy_type": "access_control",
+    "framework_codes": [
+      "NIST_CSF",
+      "ISO27001",
+      "CIS_IG1"
+    ],
+    "summary": "Rules for identity, authentication, and authorization limiting access to authorized users, services, and hardware (NIST CSF PR.AA).",
+    "content": "1. PURPOSE\nLimit access to physical and logical assets to authorized users, services, and hardware commensurate with risk (PR.AA).\n\n2. PRINCIPLES\n- Least privilege\n- Need-to-know\n- Separation of duties where required\n\n3. REQUIREMENTS\n- Identities and credentials managed through lifecycle (PR.AA-01)\n- Users, services, and hardware authenticated (PR.AA-03)\n- Privileged access tightly controlled and logged\n- Access reviews at defined intervals\n\n4. MFA\nMulti-factor authentication required for remote and privileged access where feasible.\n\nReference: NIST CSF 2.0 PR.AA category.\n"
+  },
+  {
+    "title": "Incident Response Policy",
+    "policy_type": "incident",
+    "framework_codes": [
+      "NIST_CSF",
+      "ISO27001"
+    ],
+    "summary": "Establishes incident declaration, triage, response, recovery, and communication (NIST CSF Respond RS and Recover RC).",
+    "content": "1. PURPOSE\nEnsure consistent, timely handling of cybersecurity incidents.\n\n2. DEFINITIONS\nIncident: adverse event that jeopardizes confidentiality, integrity, or availability of information or systems.\n\n3. PROCESS\n- Detect & report\n- Triage and validate (RS.MA-02)\n- Contain, eradicate, recover (RS / RC)\n- Lessons learned and plan improvement (ID.IM)\n\n4. ROLES\nIncident response lead, technical responders, communications, legal.\n\n5. EXTERNAL NOTIFICATION\nRegulatory and customer notification per legal requirements and RC.CO.\n\nReference: NIST CSF RS.MA, RS.AN, RS.CO, RS.MI, RC.RP, RC.CO.\n"
+  },
+  {
+    "title": "Asset Management Policy",
+    "policy_type": "internal",
+    "framework_codes": [
+      "NIST_CSF",
+      "CIS_IG1"
+    ],
+    "summary": "Requires inventories of hardware, software, and data flows and prioritization by criticality (NIST CSF ID.AM; CIS Control 1\u20132).",
+    "content": "1. PURPOSE\nIdentify and manage assets consistent with mission importance and risk strategy (ID.AM).\n\n2. REQUIREMENTS\n- Hardware inventories maintained (ID.AM-01)\n- Software, services, and systems inventories maintained (ID.AM-02)\n- Network and data-flow representations maintained (ID.AM-03)\n- Assets prioritized by criticality and mission impact (ID.AM-05)\n\n3. LIFECYCLE\nProcurement, assignment, maintenance, and secure disposal tracked.\n\nReference: NIST CSF ID.AM; CIS Controls v8 IG1.\n"
+  }
+]

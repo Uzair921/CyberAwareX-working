@@ -1,12 +1,13 @@
 'use client';
 
 import { useState } from 'react';
+import Link from 'next/link';
 import Layout from '@/components/Layout';
 import { api } from '@/lib/api';
 import { useAuth } from '@/lib/auth-context';
 import toast from 'react-hot-toast';
 import {
-  Shield, User, Bell, Lock, Mail, Globe, X, Loader2, Copy, Check
+  Shield, User, Bell, Lock, Mail, Globe, X, Loader2, Copy, Check, ScrollText
 } from 'lucide-react';
 
 export default function SettingsPage() {
@@ -153,11 +154,18 @@ export default function SettingsPage() {
             <p className="text-[#64748b] text-sm mt-1">Data privacy, consent, GDPR settings</p>
           </button>
 
-          <button onClick={() => comingSoon('Email configuration')} className="text-left bg-[#111827] rounded-xl p-6 border border-[#334155] hover:border-[#3b82f6] transition-all cursor-pointer opacity-60">
+          <Link href="/settings/email" className="text-left bg-[#111827] rounded-xl p-6 border border-[#334155] hover:border-[#3b82f6] transition-all cursor-pointer block">
             <Mail className="w-8 h-8 text-[#ec4899] mb-3" />
-            <h3 className="text-white font-medium flex items-center gap-2">Email <span className="text-[10px] px-1.5 py-0.5 rounded bg-[#334155] text-[#94a3b8]">Soon</span></h3>
-            <p className="text-[#64748b] text-sm mt-1">SMTP configuration, email templates</p>
-          </button>
+            <h3 className="text-white font-medium">Email</h3>
+            <p className="text-[#64748b] text-sm mt-1">SMTP configuration, multiple senders</p>
+          </Link>
+
+          <Link href="/settings/audit" className="text-left bg-[#111827] rounded-xl p-6 border border-[#334155] hover:border-[#3b82f6] transition-all cursor-pointer block">
+            <ScrollText className="w-8 h-8 text-[#f97316] mb-3" />
+            <h3 className="text-white font-medium">Audit & Logs</h3>
+            <p className="text-[#64748b] text-sm mt-1">Security events, export, syslog, email alerts</p>
+          </Link>
+
 
           <button onClick={() => comingSoon('Regional settings')} className="text-left bg-[#111827] rounded-xl p-6 border border-[#334155] hover:border-[#3b82f6] transition-all cursor-pointer opacity-60">
             <Globe className="w-8 h-8 text-[#06b6d4] mb-3" />

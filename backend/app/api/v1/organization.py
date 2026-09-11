@@ -547,7 +547,7 @@ async def invite_org_admin(
     invite_link = f"http://192.168.18.100:3000/accept-invite/{token}"
     html_content = f"""
     <div style="font-family: Arial, sans-serif; max-width: 500px; margin: 0 auto;">
-        <h2>You're invited to manage {org.name} on CyberAwareX</h2>
+        <h2>You're invited to manage {org.name} on Defend Core One</h2>
         <p>You've been invited to become an organization admin for <strong>{org.name}</strong>.</p>
         <p>Click the link below to create your admin account:</p>
         <p><a href="{invite_link}" style="background:#3b82f6;color:white;padding:10px 20px;border-radius:6px;text-decoration:none;">Accept Invitation</a></p>
@@ -557,7 +557,7 @@ async def invite_org_admin(
 
     email_sent = await EmailService.send_email(
         to_email=invite_data.email,
-        subject=f"Invitation to manage {org.name} on CyberAwareX",
+        subject=f"Invitation to manage {org.name} on Defend Core One",
         html_content=html_content,
     )
 

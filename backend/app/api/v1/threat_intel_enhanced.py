@@ -9,6 +9,7 @@ import re
 router = APIRouter(prefix="/api/v1/threat-intel", tags=["Threat Intelligence"])
 
 @router.get("/incidents/public")
+@router.get("/incidents/public/")
 def get_public_incidents(
     limit: int = 20,
     db: Session = Depends(get_db)
@@ -32,6 +33,7 @@ def get_public_incidents(
     }
 
 @router.get("/feeds/public")
+@router.get("/feeds/public/")
 def get_public_feeds(
     limit: int = 20,
     db: Session = Depends(get_db)

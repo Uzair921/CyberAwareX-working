@@ -67,6 +67,7 @@ SAMPLE_APT_GROUPS = [
 ]
 
 @router.get("/groups")
+@router.get("/groups/")
 def get_apt_groups(
     limit: int = 20,
     offset: int = 0,
@@ -127,6 +128,7 @@ def get_apt_group_detail(
     raise HTTPException(status_code=404, detail="APT group not found")
 
 @router.post("/sync")
+@router.post("/sync/")
 def sync_apt_data(
     db: Session = Depends(get_db),
     current_user=Depends(get_current_active_user)
@@ -158,6 +160,7 @@ def sync_apt_data(
 
 
 @router.post("/sync-mitre")
+@router.post("/sync-mitre/")
 def sync_mitre_attack(
     db: Session = Depends(get_db),
     current_user=Depends(get_current_active_user),

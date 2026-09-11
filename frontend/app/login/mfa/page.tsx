@@ -1,12 +1,12 @@
 'use client';
 
-import { useState, useEffect } from 'react';
+import { Suspense, useState, useEffect } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { api, setAuthToken } from '@/lib/api';
 import { Shield, Smartphone, Loader2 } from 'lucide-react';
 import toast from 'react-hot-toast';
 
-export default function MFALoginPage() {
+function MFALoginPageContent() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const [otp, setOtp] = useState('');
@@ -102,5 +102,13 @@ export default function MFALoginPage() {
         </div>
       </div>
     </div>
+  );
+}
+
+export default function MFALoginPage() {
+  return (
+    <Suspense fallback={<div className="min-h-screen bg-[#0f172a]" />}>
+      <MFALoginPageContent />
+    </Suspense>
   );
 }

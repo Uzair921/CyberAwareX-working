@@ -71,6 +71,16 @@ function asSoftList(raw: AptDetail['software']): Soft[] {
 }
 
 export default function AptProfilePage() {
+  const exportAptPdf = async () => {
+    const id = (typeof params !== "undefined" && (params as any)?.id) || "";
+    if (!id) return;
+    const res = await api.get(`/api/v1/threat-intel/export/apt/${id}`, { responseType: "blob" as any });
+    const url = URL.createObjectURL(res.data);
+    const a = document.createElement("a");
+    a.href = url; a.download = "apt-report.pdf"; a.click();
+    URL.revokeObjectURL(url);
+  };
+
   const params = useParams();
   const router = useRouter();
   const id = String(params?.id || '');
@@ -150,6 +160,7 @@ export default function AptProfilePage() {
           >
             ← Back to APT list
           </button>
+              <button type="button" onClick={exportAptPdf} className="px-2.5 py-1.5 text-xs rounded-md border border-[#334155] text-[#E5E7EB]">Export PDF</button>
         </div>
       </Layout>
     );

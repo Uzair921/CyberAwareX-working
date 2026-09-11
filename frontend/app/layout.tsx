@@ -7,7 +7,7 @@ import { Toaster } from 'react-hot-toast';
 const inter = Inter({ subsets: ['latin'] });
 
 export const metadata: Metadata = {
-  title: 'CyberAwareX - Enterprise Security Platform',
+  title: 'Defend Core One - Enterprise Security Platform',
   description: 'Advanced Security Awareness & Threat Intelligence Platform',
 };
 

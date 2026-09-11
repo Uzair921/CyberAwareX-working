@@ -543,7 +543,7 @@ class ThreatToTemplateService:
       <p style="font-size:13px;color:#666;">
         If you did not expect this message or believe it is suspicious, report it to your security team
         instead of clicking any links. This message is part of an authorized security awareness simulation
-        when used inside CyberAwareX.
+        when used inside Defend Core One.
       </p>
 
       <p style="margin-top:24px;">

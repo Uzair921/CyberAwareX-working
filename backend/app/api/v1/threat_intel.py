@@ -6,6 +6,7 @@ from typing import Optional, List
 import re
 
 from app.database.database import get_db
+from app.utils.security import get_current_active_user
 from app.models.threat_intel import ThreatIncident, ThreatFeed
 from app.services.threat_intel_service import ThreatIntelService
 from app.services.feed_analyzer import FeedAnalyzer
@@ -18,12 +19,22 @@ router = APIRouter(prefix="/api/v1/threat-intel", tags=["Threat Intelligence"])
 # FETCH - NO AUTH REQUIRED
 # ============================================
 @router.post("/fetch")
+@router.post("/fetch/")
 async def fetch_threat_data(
     db: Session = Depends(get_db)
 ):
     """Fetch threat data from all 30+ sources - NO AUTH"""
     try:
         results = await ThreatIntelService.fetch_all_threat_data(db)
+        try:
+            s = _ti_settings(db)
+            from datetime import datetime, timezone
+            s.last_fetch_at = datetime.now(timezone.utc)
+            s.last_fetch_status = "success"
+            s.last_fetch_message = str(results)[:500]
+            db.commit()
+        except Exception:
+            pass
         return {
             "success": True,
             **results,
@@ -37,6 +48,7 @@ async def fetch_threat_data(
 # INCIDENTS - NO AUTH
 # ============================================
 @router.get("/incidents")
+@router.get("/incidents/")
 def get_incidents(
     severity: Optional[str] = None,
     source: Optional[str] = None,
@@ -47,7 +59,7 @@ def get_incidents(
     date_to: Optional[str] = None,
     sort_by: str = Query("published_date", pattern="^(published_date|severity|source|title)$"),
     sort_order: str = Query("desc", pattern="^(asc|desc)$"),
-    limit: int = Query(100, le=500),
+    limit: int = Query(100, le=2000),
     offset: int = 0,
     db: Session = Depends(get_db)
 ):
@@ -122,6 +134,7 @@ def get_incidents(
 # FEEDS - NO AUTH
 # ============================================
 @router.get("/feeds")
+@router.get("/feeds/")
 def get_feeds(
     category: Optional[str] = None,
     source: Optional[str] = None,
@@ -129,7 +142,7 @@ def get_feeds(
     unread_only: bool = False,
     date_from: Optional[str] = None,
     date_to: Optional[str] = None,
-    limit: int = Query(100, le=500),
+    limit: int = Query(100, le=2000),
     offset: int = 0,
     db: Session = Depends(get_db)
 ):
@@ -184,6 +197,7 @@ def get_feeds(
 # STATS - NO AUTH
 # ============================================
 @router.get("/stats")
+@router.get("/stats/")
 def get_stats(
     db: Session = Depends(get_db)
 ):
@@ -289,6 +303,7 @@ async def lookup_domain(
 # OSINT - Bulk IOC Lookup - NO AUTH
 # ============================================
 @router.post("/osint/bulk-ioc")
+@router.post("/osint/bulk-ioc/")
 async def bulk_ioc_lookup(
     iocs: List[str] = Body(..., embed=True)
 ):
@@ -300,6 +315,7 @@ async def bulk_ioc_lookup(
 # DARK WEB - NO AUTH
 # ============================================
 @router.get("/darkweb")
+@router.get("/darkweb/")
 def get_darkweb_incidents(
     limit: int = 50,
     db: Session = Depends(get_db)
@@ -375,3 +391,55 @@ def mark_feed_read(
     feed.is_read = True
     db.commit()
     return {"success": True}
+
+
+# ---- TI scheduler settings (GUI controllable) ----
+from pydantic import BaseModel, Field
+from typing import Optional
+from app.models.threat_intel_settings import ThreatIntelSettings
+from app.services.ti_scheduler import run_fetch_once
+import uuid
+from datetime import datetime, timezone
+
+class TISettingsUpdate(BaseModel):
+    auto_fetch_enabled: Optional[bool] = None
+    interval_minutes: Optional[int] = Field(None, ge=5, le=1440)
+
+def _ti_settings(db: Session) -> ThreatIntelSettings:
+    row = db.query(ThreatIntelSettings).first()
+    if not row:
+        row = ThreatIntelSettings(id=str(uuid.uuid4()), auto_fetch_enabled=True, interval_minutes=60)
+        db.add(row)
+        db.commit()
+        db.refresh(row)
+    return row
+
+def _ti_settings_out(s: ThreatIntelSettings):
+    return {
+        "auto_fetch_enabled": s.auto_fetch_enabled,
+        "interval_minutes": s.interval_minutes,
+        "last_fetch_at": s.last_fetch_at.isoformat() if s.last_fetch_at else None,
+        "last_fetch_status": s.last_fetch_status,
+        "last_fetch_message": s.last_fetch_message,
+    }
+
+@router.get("/settings")
+@router.get("/settings/")
+def get_ti_settings(db: Session = Depends(get_db), current_user=Depends(get_current_active_user)):
+    return _ti_settings_out(_ti_settings(db))
+
+@router.put("/settings")
+@router.put("/settings/")
+def update_ti_settings(body: TISettingsUpdate, db: Session = Depends(get_db), current_user=Depends(get_current_active_user)):
+    s = _ti_settings(db)
+    if body.auto_fetch_enabled is not None:
+        s.auto_fetch_enabled = body.auto_fetch_enabled
+    if body.interval_minutes is not None:
+        s.interval_minutes = max(5, min(1440, body.interval_minutes))
+    s.updated_at = datetime.now(timezone.utc)
+    db.commit()
+    db.refresh(s)
+    return _ti_settings_out(s)
+
+
+

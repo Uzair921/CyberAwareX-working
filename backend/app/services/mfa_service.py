@@ -10,7 +10,7 @@ class MFAService:
         return pyotp.random_base32()
     
     @staticmethod
-    def get_qr_code(secret: str, user_email: str, issuer: str = "CyberAwareX") -> str:
+    def get_qr_code(secret: str, user_email: str, issuer: str = "Defend Core One") -> str:
         totp = pyotp.TOTP(secret)
         uri = totp.provisioning_uri(name=user_email, issuer_name=issuer)
         qr = qrcode.QRCode(version=1, box_size=10, border=5)

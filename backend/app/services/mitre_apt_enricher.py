@@ -21,7 +21,7 @@ def _load_stix() -> Dict[str, Any]:
     if CACHE_PATH.exists() and CACHE_PATH.stat().st_size > 1_000_000:
         with open(CACHE_PATH, "r", encoding="utf-8") as f:
             return json.load(f)
-    req = urllib.request.Request(STIX_URL, headers={"User-Agent": "CyberAwareX/1.0"})
+    req = urllib.request.Request(STIX_URL, headers={"User-Agent": "Defend Core One/1.0"})
     with urllib.request.urlopen(req, timeout=120) as resp:
         data = json.load(resp)
     CACHE_PATH.write_text(json.dumps(data), encoding="utf-8")

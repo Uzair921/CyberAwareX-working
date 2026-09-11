@@ -1,7 +1,7 @@
 // frontend/app/threat-intel/source/page.tsx
 'use client';
 
-import { useState, useEffect } from 'react';
+import { Suspense, useState, useEffect } from 'react';
 import { useSearchParams, useRouter } from 'next/navigation';
 import { api } from '@/lib/api';
 import {
@@ -53,7 +53,7 @@ function CopyButton({ text }: { text: string }) {
   );
 }
 
-export default function SourcePage() {
+function SourcePageContent() {
   const searchParams = useSearchParams();
   const router = useRouter();
   const sourceId = searchParams.get('id');
@@ -392,5 +392,13 @@ export default function SourcePage() {
         </div>
       )}
     </div>
+  );
+}
+
+export default function SourcePage() {
+  return (
+    <Suspense fallback={<div className="min-h-screen" />}>
+      <SourcePageContent />
+    </Suspense>
   );
 }

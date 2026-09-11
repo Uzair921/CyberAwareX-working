@@ -83,11 +83,26 @@ export default function CampaignsPage() {
   const [depts, setDepts] = useState<Dept[]>([]);
   const [users, setUsers] = useState<Usr[]>([]);
   const [templates, setTemplates] = useState<Tpl[]>([]);
+  const [emailConfigs, setEmailConfigs] = useState<any[]>([]);
+  const [emailConfigId, setEmailConfigId] = useState('');
+
+  useEffect(() => {
+    api.get('/api/v1/email-config/')
+      .then((r) => {
+        const list = r.data?.configs || [];
+        setEmailConfigs(list);
+        const d = list.find((x: any) => x.is_default) || list[0];
+        if (d) setEmailConfigId(d.id);
+      })
+      .catch(() => {});
+  }, []);
+
 
   const [form, setForm] = useState({
     name: '',
     description: '',
     template_id: '',
+        email_config_id: emailConfigId || undefined,
     department_ids: [] as string[],
     user_ids: [] as string[],
     schedule: false,
@@ -588,7 +603,27 @@ export default function CampaignsPage() {
                     checked={form.schedule}
                     onChange={(e) => setForm({ ...form, schedule: e.target.checked })}
                   />
-                  <Calendar className="w-4 h-4 text-[#60A5FA]" /> Schedule for later
+                  <Calendar className="w-4 h-4 text-[#60A5FA]" /> 
+            <div>
+              <label className="block text-xs text-[#94A3B8] mb-1">Send from (SMTP) *</label>
+              <select
+                value={emailConfigId}
+                onChange={(e) => setEmailConfigId(e.target.value)}
+                className="w-full px-3 py-2 bg-[#1f2937] border border-[#334155] rounded-lg text-white text-sm"
+              >
+                {emailConfigs.length === 0 ? (
+                  <option value="">No SMTP — configure in Settings → Email</option>
+                ) : (
+                  emailConfigs.map((c: any) => (
+                    <option key={c.id} value={c.id}>
+                      {c.name} ({c.from_email}){c.is_default ? " · default" : ""}
+                    </option>
+                  ))
+                )}
+              </select>
+            </div>
+
+            Schedule for later
                 </label>
                 {form.schedule && (
                   <input

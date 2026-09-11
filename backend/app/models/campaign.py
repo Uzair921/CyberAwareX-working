@@ -36,3 +36,4 @@ class Campaign(Base):
     ignored_count = Column(Integer, default=0)
     organization_id = Column(String(36), nullable=True)
     launched_at = Column(DateTime(timezone=True), nullable=True)
+    email_config_id = Column(String(36), nullable=True)

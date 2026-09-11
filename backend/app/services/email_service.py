@@ -72,7 +72,7 @@ class EmailService:
             return False
     
     @staticmethod
-    async def send_email(to_email: str, subject: str, html_content: str, from_name: str = "CyberAwareX") -> bool:
+    async def send_email(to_email: str, subject: str, html_content: str, from_name: str = "Defend Core One") -> bool:
         """Send a simple, generic email (used for invitations, notifications, etc.)"""
         msg = MIMEMultipart()
         msg['From'] = f"{from_name} <{SMTP_USER}>"

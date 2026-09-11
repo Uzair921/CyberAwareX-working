@@ -118,7 +118,7 @@ immediate attention and remediation.
   • Report Version: 3.0 (Enhanced Edition)
 
 ╔══════════════════════════════════════════════════════════════════════════════╗
-║                    CyberAwareX Threat Intelligence Platform                  ║
+║                    Defend Core One Threat Intelligence Platform                  ║
 ║                     © 2026 - All Rights Reserved                            ║
 ╚══════════════════════════════════════════════════════════════════════════════╝
 """

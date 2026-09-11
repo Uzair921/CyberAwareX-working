@@ -16,7 +16,7 @@ from urllib.error import HTTPError, URLError
 import json
 
 BASE = "https://d3fend.mitre.org/api/offensive-technique/attack"
-UA = "CyberAwareX/1.0 (security-awareness; +https://localhost)"
+UA = "Defend Core One/1.0 (security-awareness; +https://localhost)"
 
 # tech_id -> {fetched_at, defenses: [...]}
 _CACHE: Dict[str, Dict[str, Any]] = {}

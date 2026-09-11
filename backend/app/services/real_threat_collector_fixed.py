@@ -27,7 +27,7 @@ class RealThreatCollector:
             response = requests.get(
                 RealThreatCollector.SOURCES['mitre'],
                 timeout=30,
-                headers={'User-Agent': 'CyberAwareX/1.0'}
+                headers={'User-Agent': 'Defend Core One/1.0'}
             )
             
             if response.status_code != 200:

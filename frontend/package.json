@@ -1,5 +1,5 @@
 {
-  "name": "frontend",
+  "name": "defend-core-one",
   "version": "0.1.0",
   "private": true,
   "scripts": {
@@ -21,11 +21,13 @@
     "@tiptap/starter-kit": "^3.26.0",
     "@types/d3": "^7.4.3",
     "@types/topojson-client": "^3.1.5",
+    "@xyflow/react": "^12.11.6",
     "axios": "^1.6.5",
     "bcryptjs": "^2.4.3",
     "chart.js": "^4.5.1",
     "d3": "^7.9.0",
     "date-fns": "^3.0.6",
+    "html-to-image": "^1.11.13",
     "jsonwebtoken": "^9.0.2",
     "lucide-react": "^0.309.0",
     "next": "14.1.0",
@@ -37,6 +39,7 @@
     "react-dropzone": "^15.0.0",
     "react-hook-form": "^7.49.3",
     "react-hot-toast": "^2.4.1",
+    "react-markdown": "^10.1.0",
     "react-quill": "^2.0.0",
     "react-select": "^5.10.2",
     "recharts": "^2.15.4",

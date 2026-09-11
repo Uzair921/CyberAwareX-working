@@ -352,7 +352,7 @@ This report provides a comprehensive analysis of the threat intelligence feed:
         # Footer
         report += """
 ╔══════════════════════════════════════════════════════════════════════════════╗
-║                    CyberAwareX Threat Intelligence Platform                  ║
+║                    Defend Core One Threat Intelligence Platform                  ║
 ║                     © 2026 - All Rights Reserved                            ║
 ║                                                                              ║
 ║    This report is for informational purposes only and should be used        ║

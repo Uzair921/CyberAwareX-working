@@ -2,20 +2,24 @@
 
 import { useState, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
+import Link from 'next/link';
 import axios from 'axios';
 import { Shield, Eye, EyeOff, Lock, User } from 'lucide-react';
 import toast from 'react-hot-toast';
 
-const API_URL = process.env.NEXT_PUBLIC_API_URL || 'http://192.168.18.100:8000';
+const API_URL =
+  (process.env.NEXT_PUBLIC_API_URL || '').replace(/\/$/, '') ||
+  (typeof window !== 'undefined'
+    ? `${window.location.protocol}//${window.location.hostname}:8000`
+    : 'http://127.0.0.1:8000');
 
 export default function LoginPage() {
   const router = useRouter();
-  const [username, setUsername] = useState('superadmin');
-  const [password, setPassword] = useState('admin123');
+  const [username, setUsername] = useState('');
+  const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
 
-  // Check if already logged in
   useEffect(() => {
     const token = localStorage.getItem('access_token');
     if (token) {
@@ -26,18 +30,13 @@ export default function LoginPage() {
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setLoading(true);
-
     try {
       const formData = new URLSearchParams();
       formData.append('username', username);
       formData.append('password', password);
-
       const response = await axios.post(`${API_URL}/api/v1/auth/login`, formData, {
-        headers: {
-          'Content-Type': 'application/x-www-form-urlencoded',
-        },
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
       });
-
       if (response.data.requires_mfa) {
         sessionStorage.setItem('mfa_temp_token', response.data.temp_token);
         sessionStorage.setItem('mfa_user_id', response.data.user_id);
@@ -45,27 +44,19 @@ export default function LoginPage() {
         router.push('/login/mfa');
         return;
       }
-
       const { access_token, user } = response.data;
-      
-      // Store token and user
       localStorage.setItem('access_token', access_token);
       localStorage.setItem('user', JSON.stringify(user));
-      
-      // Set axios default header
       axios.defaults.headers.common['Authorization'] = `Bearer ${access_token}`;
-
       toast.success('Login successful!');
-      
-      // Redirect to dashboard with a small delay
       setTimeout(() => {
         window.location.href = '/';
       }, 500);
-      
     } catch (error: any) {
       console.error('Login error:', error);
-      const message = error.response?.data?.detail || 'Login failed. Please check your credentials.';
-      toast.error(message);
+      const message =
+        error.response?.data?.detail || 'Login failed. Please check your credentials.';
+      toast.error(typeof message === 'string' ? message : 'Login failed');
     } finally {
       setLoading(false);
     }
@@ -78,16 +69,14 @@ export default function LoginPage() {
           <div className="flex items-center justify-center gap-2 mb-2">
             <Shield className="w-12 h-12 text-[#3b82f6]" />
           </div>
-          <h1 className="text-3xl font-bold text-white">CyberAwareX</h1>
+          <h1 className="text-3xl font-bold text-white">Defend Core One</h1>
           <p className="text-[#64748b] text-sm">Enterprise Security Platform</p>
         </div>
 
         <div className="bg-[#1e293b] rounded-2xl border border-[#334155] p-8 shadow-xl">
           <form onSubmit={handleSubmit} className="space-y-6">
             <div>
-              <label className="block text-sm font-medium text-[#94a3b8] mb-2">
-                Username
-              </label>
+              <label className="block text-sm font-medium text-[#94a3b8] mb-2">Username</label>
               <div className="relative">
                 <User className="absolute left-3 top-1/2 transform -translate-y-1/2 w-4 h-4 text-[#64748b]" />
                 <input
@@ -96,15 +85,22 @@ export default function LoginPage() {
                   onChange={(e) => setUsername(e.target.value)}
                   className="w-full pl-10 pr-4 py-3 bg-[#0f172a] border border-[#334155] rounded-lg text-white placeholder-[#64748b] focus:outline-none focus:border-[#3b82f6] transition-colors"
                   placeholder="Enter username"
+                  autoComplete="username"
                   required
                 />
               </div>
             </div>
 
             <div>
-              <label className="block text-sm font-medium text-[#94a3b8] mb-2">
-                Password
-              </label>
+              <div className="flex items-center justify-between mb-2">
+                <label className="block text-sm font-medium text-[#94a3b8]">Password</label>
+                <Link
+                  href="/login/forgot-password"
+                  className="text-xs text-[#3b82f6] hover:underline"
+                >
+                  Forgot password?
+                </Link>
+              </div>
               <div className="relative">
                 <Lock className="absolute left-3 top-1/2 transform -translate-y-1/2 w-4 h-4 text-[#64748b]" />
                 <input
@@ -113,6 +109,7 @@ export default function LoginPage() {
                   onChange={(e) => setPassword(e.target.value)}
                   className="w-full pl-10 pr-12 py-3 bg-[#0f172a] border border-[#334155] rounded-lg text-white placeholder-[#64748b] focus:outline-none focus:border-[#3b82f6] transition-colors"
                   placeholder="Enter password"
+                  autoComplete="current-password"
                   required
                 />
                 <button
@@ -140,22 +137,10 @@ export default function LoginPage() {
               )}
             </button>
           </form>
-
-          <div className="mt-6 p-4 bg-[#0f172a] rounded-lg border border-[#334155]">
-            <p className="text-xs text-[#64748b] text-center">Demo Credentials</p>
-            <div className="flex justify-center gap-4 mt-2 text-sm">
-              <span className="text-[#94a3b8]">
-                <span className="text-[#64748b]">Username:</span> superadmin
-              </span>
-              <span className="text-[#94a3b8]">
-                <span className="text-[#64748b]">Password:</span> admin123
-              </span>
-            </div>
-          </div>
         </div>
 
         <p className="text-center text-[#64748b] text-xs mt-6">
-          © {new Date().getFullYear()} CyberAwareX. All rights reserved.
+          © {new Date().getFullYear()} Defend Core One. All rights reserved.
         </p>
       </div>
     </div>

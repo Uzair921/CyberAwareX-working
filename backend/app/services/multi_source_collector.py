@@ -16,7 +16,7 @@ class MultiSourceCollector:
     def fetch_json(url: str) -> Optional[dict]:
         """Fetch JSON from URL"""
         try:
-            headers = {'User-Agent': 'CyberAwareX/1.0'}
+            headers = {'User-Agent': 'Defend Core One/1.0'}
             response = requests.get(url, timeout=15, headers=headers)
             if response.status_code == 200:
                 return response.json()

@@ -14,7 +14,9 @@ import {
   Target,
   Activity,
   AlertCircle,
-  TrendingUp
+  TrendingUp,
+  Network,
+  BookOpen,
 } from 'lucide-react';
 
 const navigation = [
@@ -22,6 +24,8 @@ const navigation = [
     title: "MAIN",
     items: [
       { name: "Dashboard", href: "/", icon: LayoutDashboard },
+      { name: "Architecture", href: "/security-architecture", icon: Network },
+      { name: "Frameworks", href: "/security-frameworks", icon: BookOpen },
     ]
   },
   {
@@ -58,7 +62,7 @@ export default function Sidebar() {
       <div className="p-5 border-b border-[#1e293b]">
         <div className="flex items-center gap-2">
           <Shield className="w-6 h-6 text-[#3b82f6]" />
-          <span className="text-white font-semibold text-lg">CyberAwareX</span>
+          <span className="text-white font-semibold text-lg">Defend Core One</span>
         </div>
         <p className="text-[#64748b] text-xs mt-1">Enterprise Security</p>
       </div>
@@ -95,7 +99,7 @@ export default function Sidebar() {
       <div className="p-4 border-t border-[#1e293b]">
         <div className="bg-[#1e293b] rounded-lg p-3">
           <p className="text-[#64748b] text-xs">Super Admin</p>
-          <p className="text-white text-sm font-medium truncate">admin@cyberawarex.com</p>
+          <p className="text-white text-sm font-medium truncate">admin@defendcoreone.com</p>
         </div>
       </div>
     </aside>
